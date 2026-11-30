@@ -1,0 +1,555 @@
+/* ============================================================================
+   admin.js — Espace ADMINISTRATEUR de la plateforme (admin.html)
+   ----------------------------------------------------------------------------
+   • Accès : Gmail inscrit dans « proprietaires » (SQL/2) + connexion Google. La base le revérifie à CHAQUE action
+     (fonctions admin_… du script SQL/8) : cette page ne donne aucun droit par elle-même.
+   • Tableau de bord : compteurs (1 requête), identités à vérifier, paiements à confirmer.
+   • Vendeurs : recherche, filtres, fiche complète : documents (liens temporaires vers le stockage privé), valider / refuser,
+     limite de produits, prolonger l'essai, activer l'abonnement, suspendre, masquer un produit, écrire, supprimer.
+   • Actions pour tous : limite de produits, message ou annonce.
+   • Paiements Mobile Money à confirmer, messagerie, réglages de la plateforme, formules, journal.
+   • Documents d'identité effacés automatiquement N jours après la validation (réglage), à l'ouverture de cette page.
+   OPTIMISATION : la liste des vendeurs est chargée une fois puis filtrée dans le navigateur (aucune requête par frappe) ;
+   les compteurs sont actualisés toutes les 2 minutes seulement si l'onglet est affiché.
+   Sécurité : tous les textes saisis par les vendeurs sont affichés avec textContent (NB.el) : aucune injection possible.
+   ============================================================================ */
+(function () {
+  'use strict';
+  var NB = window.NB, cfg = NB.cfg, $ = NB.$, el = NB.el;
+  var sb = null;
+  var A = { tableau: null, vendeurs: null, formules: [], ongletActif: 'tableau', timer: null, conv: null, fiche: null };
+
+  /* ───────────────────────────── Outils ───────────────────────────── */
+  var timerToast = null;
+  function toast(m) { var t = $('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(timerToast); timerToast = setTimeout(function () { t.classList.remove('show'); }, 3200); }
+  function occupe(m) { var b = $('busy'); if (m) { $('busy-msg').textContent = m; b.classList.remove('hidden'); } else b.classList.add('hidden'); }
+  function erreur(id, m) { var e = $(id); e.textContent = m || ''; e.classList.toggle('hidden', !m); }
+  function ouvrir(id) { $(id).classList.remove('hidden'); document.body.style.overflow = 'hidden'; }
+  function fermer(id) { $(id).classList.add('hidden'); if (!document.querySelector('.modal-overlay:not(.hidden)')) document.body.style.overflow = ''; }
+  function msg(e) {
+    var m = String((e && (e.message || e.error_description)) || e || 'Erreur inconnue');
+    if (/Failed to fetch|NetworkError/i.test(m)) return 'Connexion impossible. Vérifiez votre réseau.';
+    if (/JWT expired|Connexion requise/i.test(m)) return 'Session expirée : reconnectez-vous.';
+    return m;
+  }
+  function rpc(nom, params) { return sb.rpc(nom, params || {}).then(function (r) { if (r.error) throw r.error; return r.data; }); }
+  function date(d, heure) { var t = new Date(d); if (!d || !isFinite(t)) return '—'; return heure ? t.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : t.toLocaleDateString('fr-FR'); }
+  function nb(n) { return Number(n || 0).toLocaleString('fr-FR'); }
+  function icone(classe) { var i = document.createElement('i'); i.className = /\bfab\b/.test(classe) ? classe : 'fas ' + classe; return i; }
+  function bouton(texte, classe, action, ico) { var b = el('button', { type: 'button', 'class': 'prod-act ' + (classe || 'prod-edit') }, [ico ? icone(ico) : null, ' ' + texte]); b.onclick = action; return b; }
+  function lienBoutique(slug) { return location.origin + location.pathname.replace(/[^\/]*$/, '') + '?vendeur=' + encodeURIComponent(slug); }
+  function badge(texte, classe) { return el('span', { 'class': 'badge ' + classe, text: texte }); }
+  function executer(promesse, ok, apres) {
+    occupe('Enregistrement…');
+    return promesse.then(function (r) { if (ok) toast(ok); return apres ? apres(r) : r; })
+      .catch(function (e) { toast(msg(e)); throw e; }).then(function (r) { occupe(false); return r; }, function () { occupe(false); });
+  }
+
+  /** Demande un texte (motif, nombre…) dans une petite fenêtre : renvoie une promesse (null si annulé).
+      obligatoire : true = motif d'au moins 3 caractères ; un nombre = longueur minimale (1 pour une valeur chiffrée). */
+  function demander(titre, aide, valeur, obligatoire) {
+    var min = obligatoire === true ? 3 : (Number(obligatoire) || 0);
+    return new Promise(function (ok) {
+      $('motif-titre').textContent = titre; $('motif-aide').textContent = aide || '';
+      var t = $('motif-texte'); t.value = valeur || '';
+      ouvrir('modal-motif'); setTimeout(function () { t.focus(); }, 50);
+      function fin(v) { $('form-motif').onsubmit = null; $('motif-annuler').onclick = null; fermer('modal-motif'); ok(v); }
+      $('motif-annuler').onclick = function () { fin(null); };
+      $('form-motif').onsubmit = function (e) { e.preventDefault(); var v = t.value.trim(); if (v.length < min) { t.focus(); return; } fin(v); };
+    });
+  }
+
+  /* ───────────────────────────── État d'un vendeur (pastilles) ───────────────────────────── */
+  var LIB_VERIF = { a_fournir: ['Sans documents', 'badge-off'], en_attente: ['Identité à vérifier', 'badge-review'], validee: ['Identité validée', 'badge-publie'], refusee: ['Documents refusés', 'badge-refuse'] };
+  var LIB_ACCES = { non_demarre: ['Essai pas démarré', 'badge-off'], essai: ['Essai', 'badge-pending'], abonne: ['Abonné', 'badge-publie'], expire: ['Expiré', 'badge-refuse'] };
+  function pastilles(v) {
+    var e = v.etat || {}, p = [];
+    p.push(e.publique ? badge('En ligne', 'badge-publie') : badge('Masquée', 'badge-off'));
+    var lv = LIB_VERIF[v.verification]; if (lv) p.push(badge(lv[0], lv[1]));
+    var la = LIB_ACCES[e.acces]; if (la) p.push(badge(la[0] + (e.acces === 'essai' || e.acces === 'abonne' ? ' · ' + e.jours_restants + ' j' : ''), la[1]));
+    if (v.suspendu) p.push(badge('Suspendue', 'badge-refuse'));
+    if (v.paiement_en_attente) p.push(badge('Paiement à confirmer', 'badge-review'));
+    if (v.messages_non_lus) p.push(badge(v.messages_non_lus + ' message(s)', 'badge-review'));
+    if (v.type_boutique === 'auto') p.push(badge('Véhicules', 'badge-off'));
+    return el('div', { 'class': 'pastilles' }, p);
+  }
+  function filtreCorrespond(v, f) {
+    var e = v.etat || {};
+    switch (f) {
+      case 'a_verifier': return v.verification === 'en_attente';
+      case 'sans_documents': return v.verification === 'a_fournir';
+      case 'refuses': return v.verification === 'refusee';
+      case 'en_ligne': return e.publique;
+      case 'essai': return e.acces === 'essai';
+      case 'non_demarre': return e.acces === 'non_demarre';
+      case 'abonnes': return e.acces === 'abonne';
+      case 'expires': return e.acces === 'expire';
+      case 'suspendus': return v.suspendu;
+      default: return true;
+    }
+  }
+
+  /* ───────────────────────────── Connexion ───────────────────────────── */
+  function vue(nom) {
+    ['vue-connexion', 'vue-refus'].forEach(function (id) { $(id).classList.toggle('hidden', id !== nom); });
+    var connecte = nom === 'admin';
+    $('onglets').classList.toggle('hidden', !connecte);
+    $('btn-logout').classList.toggle('hidden', nom === 'vue-connexion'); $('btn-logout').classList.toggle('inline-flex', nom !== 'vue-connexion');
+    ['tableau', 'vendeurs', 'paiements', 'messages', 'reglages', 'journal'].forEach(function (o) { $('onglet-' + o).classList.toggle('hidden', !connecte || o !== A.ongletActif); });
+  }
+  function cacherLoader() { var l = $('app-loader'); if (l) l.remove(); }
+  function verifier(session) {
+    occupe('Vérification de votre accès…');
+    rpc('est_admin').then(function (ok) {
+      if (!ok) { $('refus-email').textContent = (session.user && session.user.email) || ''; vue('vue-refus'); return; }
+      vue('admin');
+      return chargerTableau().then(function () { effacerDocuments(); demarrerSuivi(); });
+    }).catch(function (e) { vue('vue-connexion'); erreur('login-error', msg(e)); }).then(function () { occupe(false); cacherLoader(); });
+  }
+  function connexion() {
+    erreur('login-error', '');
+    sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname, queryParams: { prompt: 'select_account' } } })
+      .then(function (r) { if (r.error) erreur('login-error', msg(r.error)); });
+  }
+  function deconnexion() { clearInterval(A.timer); sb.auth.signOut().then(function () { A.vendeurs = null; vue('vue-connexion'); }); }
+
+  /* ───────────────────────────── Onglets ───────────────────────────── */
+  function changerOnglet(o) {
+    A.ongletActif = o;
+    Array.prototype.forEach.call(document.querySelectorAll('.onglet'), function (b) { b.classList.toggle('actif', b.getAttribute('data-onglet') === o); });
+    vue('admin'); window.scrollTo(0, 0);
+    if (o === 'vendeurs') { chargerVendeurs(false); chargerVendeurs(true).catch(function (e) { toast(msg(e)); }); }   // affichage immédiat, puis liste à jour
+    if (o === 'paiements') chargerPaiements();
+    if (o === 'messages') chargerConversations();
+    if (o === 'reglages') chargerReglages();
+    if (o === 'journal') chargerJournal();
+  }
+
+  /* ═════════════════════════════ TABLEAU DE BORD ═════════════════════════════ */
+  function chargerTableau() {
+    return rpc('admin_tableau').then(function (t) {
+      A.tableau = t;
+      var p = t.plateforme || {}; $('plateforme-nom').textContent = p.nom || cfg.plateforme.nom;
+      var cases = [
+        ['a_verifier', 'Identités à vérifier', 'a_verifier', true], ['paiements_en_attente', 'Paiements à confirmer', 'paiements', true],
+        ['messages_non_lus', 'Messages non lus', 'messages', true], ['en_ligne', 'Boutiques en ligne', 'en_ligne'], ['total', 'Vendeurs inscrits', ''],
+        ['essai', 'En essai', 'essai'], ['abonnes', 'Abonnés', 'abonnes'], ['expires', 'Expirés', 'expires'], ['suspendus', 'Suspendus', 'suspendus'],
+        ['produits', 'Produits publiés', null], ['clics_commander', 'Clics « Commander »', null], ['nouveaux_7j', 'Nouveaux (7 jours)', null]
+      ];
+      var z = $('kpis'); z.textContent = '';
+      cases.forEach(function (c) {
+        var n = t[c[0]] || 0, k = el('button', { type: 'button', 'class': 'kpi' + (c[3] && n ? ' alerte-k' : '') }, [el('strong', { text: nb(n) }), el('span', { text: c[1] })]);
+        k.onclick = function () {
+          if (c[2] === 'paiements' || c[2] === 'messages') return changerOnglet(c[2]);
+          if (c[2] === null) return;
+          $('v-filtre').value = c[2]; changerOnglet('vendeurs');
+        };
+        z.appendChild(k);
+      });
+      compteur('nb-a-verifier', t.a_verifier); compteur('nb-paiements', t.paiements_en_attente); compteur('nb-messages', t.messages_non_lus);
+      document.title = (t.a_verifier + t.paiements_en_attente + t.messages_non_lus ? '(' + (t.a_verifier + t.paiements_en_attente + t.messages_non_lus) + ') ' : '') + 'Administration';
+      return Promise.all([chargerVendeurs(true), listePaiements('en_attente', 10)]).then(function (r) {
+        var zv = $('tb-verifier'); zv.textContent = '';
+        var av = (A.vendeurs || []).filter(function (v) { return v.verification === 'en_attente'; }).slice(0, 8);
+        if (!av.length) zv.appendChild(el('p', { 'class': 'text-sm text-slate-500', text: 'Rien à vérifier pour le moment.' }));
+        av.forEach(function (v) { zv.appendChild(ligneVendeur(v)); });
+        dessinerPaiementsDans($('tb-paiements'), r[1], true);
+      });
+    });
+  }
+  function compteur(id, n) { var c = $(id); c.textContent = String(n || 0); c.classList.toggle('hidden', !n); }
+  function demarrerSuivi() {
+    clearInterval(A.timer);
+    A.timer = setInterval(function () { if (document.visibilityState === 'visible' && document.querySelector('.modal-overlay:not(.hidden)') === null) chargerTableau().catch(function () { }); }, 120000);
+  }
+
+  /** Documents d'identité à effacer (N jours après la validation) : fichiers supprimés du stockage privé, puis marqués effacés */
+  function effacerDocuments() {
+    var l = (A.tableau && A.tableau.docs_a_effacer) || []; if (!l.length) return;
+    var chemins = [], ids = [];
+    l.forEach(function (d) { ids.push(d.vendeur_id); (d.chemins || []).forEach(function (c) { chemins.push(c); }); });
+    (chemins.length ? sb.storage.from('identites').remove(chemins) : Promise.resolve({})).then(function (r) {
+      if (r && r.error) throw r.error;
+      return rpc('admin_docs_effaces', { p_vendeurs: ids });
+    }).then(function () { toast(ids.length + ' dossier(s) d’identité effacé(s) automatiquement (conservation terminée).'); }).catch(function () { /* on réessaiera à la prochaine ouverture */ });
+  }
+
+  /* ═════════════════════════════ VENDEURS ═════════════════════════════ */
+  function chargerVendeurs(force) {
+    if (A.vendeurs && !force) { dessinerVendeurs(); return Promise.resolve(A.vendeurs); }
+    return rpc('admin_vendeurs').then(function (l) { A.vendeurs = l || []; dessinerVendeurs(); return A.vendeurs; });
+  }
+  function ligneVendeur(v) {
+    var logo = el('span', { 'class': 'logo' }); var u = NB.urlImage(v.logo_url);
+    if (u) logo.appendChild(el('img', { src: u, alt: '', loading: 'lazy' })); else logo.textContent = (v.nom || '?').charAt(0).toUpperCase();
+    var b = el('button', { type: 'button', 'class': 'ligne-v' }, [logo, el('span', { 'class': 'min-w-0 flex-1' }, [
+      el('strong', { 'class': 'block truncate text-brand-navy', text: v.nom }),
+      el('span', { 'class': 'block text-xs text-slate-500 truncate', text: '?vendeur=' + v.slug + ' · ' + v.email + (v.ville ? ' · ' + v.ville : '') + ' · ' + v.nb_produits + '/' + v.max_produits + ' produits' }),
+      pastilles(v)])]);
+    b.onclick = function () { ouvrirFiche(v.id); };
+    return b;
+  }
+  var timerRecherche = null;
+  function dessinerVendeurs() {
+    var z = $('v-liste'); if (!z || !A.vendeurs) return;
+    var q = $('v-recherche').value.trim().toLowerCase(), f = $('v-filtre').value;
+    var l = A.vendeurs.filter(function (v) {
+      if (!filtreCorrespond(v, f)) return false;
+      if (!q) return true;
+      return [v.nom, v.slug, v.email, v.ville, v.whatsapp, v.proprietaire].join(' ').toLowerCase().indexOf(q) >= 0;
+    });
+    $('nb-vendeurs').textContent = '(' + l.length + (l.length !== A.vendeurs.length ? ' / ' + A.vendeurs.length : '') + ')';
+    z.textContent = '';
+    if (!l.length) { z.appendChild(el('p', { 'class': 'text-sm text-slate-500 text-center py-6', text: A.vendeurs.length ? 'Aucun vendeur ne correspond.' : 'Aucun vendeur inscrit pour le moment.' })); return; }
+    var frag = document.createDocumentFragment();
+    l.slice(0, 300).forEach(function (v) { frag.appendChild(ligneVendeur(v)); });
+    z.appendChild(frag);
+    if (l.length > 300) z.appendChild(el('p', { 'class': 'text-xs text-slate-500 text-center', text: '300 premiers affichés : affinez la recherche.' }));
+  }
+  function vendeurParId(id) { return (A.vendeurs || []).filter(function (v) { return v.id === id; })[0]; }
+  /** Après une action : relit la liste et le tableau, puis rouvre la fiche à jour */
+  function actualiserApres(id) {
+    return Promise.all([chargerVendeurs(true), chargerTableau()]).then(function () { if (id && !$('modal-vendeur').classList.contains('hidden')) dessinerFiche(id); });
+  }
+
+  /* ── Fiche vendeur ── */
+  function ouvrirFiche(id) { ouvrir('modal-vendeur'); dessinerFiche(id); }
+  function dessinerFiche(id) {
+    var v = vendeurParId(id); if (!v) { fermer('modal-vendeur'); return; }
+    A.fiche = id;
+    var e = v.etat || {}, z = $('mv-contenu'); z.textContent = '';
+    var wa = NB.chiffres(v.whatsapp);
+    z.appendChild(el('h2', { id: 'mv-titre', 'class': 'text-xl font-extrabold text-brand-navy pr-10', text: v.nom }));
+    z.appendChild(el('p', { 'class': 'text-sm text-slate-600 break-all' }, [el('a', { href: lienBoutique(v.slug), target: '_blank', rel: 'noopener', 'class': 'text-brand font-bold underline', text: '?vendeur=' + v.slug }), ' · ' + v.email + (v.reclame ? '' : ' (compte pas encore relié)')]));
+    z.appendChild(el('p', { 'class': 'text-sm text-slate-600 mt-1', text: [v.proprietaire, v.ville, v.localisation].filter(Boolean).join(' · ') + (v.proprietaire || v.ville ? ' · ' : '') + 'Inscrit le ' + date(v.cree_le) }));
+    z.appendChild(pastilles(v));
+    var actions = el('div', { 'class': 'flex flex-wrap gap-2 mt-3' });
+    if (wa) actions.appendChild(el('a', { 'class': 'prod-act prod-hide', href: 'https://wa.me/' + wa, target: '_blank', rel: 'noopener' }, [icone('fab fa-whatsapp'), ' WhatsApp']));
+    actions.appendChild(bouton('Écrire', 'prod-edit', function () { ouvrirConversation(v.id); }, 'fa-comment-dots'));
+    z.appendChild(actions);
+
+    // — Identité —
+    var si = el('div', { 'class': 'section-v' }, [el('h3', { text: 'Identité' })]);
+    var id_ = v.identite;
+    if (!id_) si.appendChild(el('p', { 'class': 'text-sm text-slate-500', text: 'Aucun document envoyé.' }));
+    else {
+      si.appendChild(el('p', { 'class': 'text-sm text-slate-600', text: id_.piece_type + ' · envoyé le ' + date(id_.envoye_le, true) + (id_.supprime_le ? ' · documents effacés le ' + date(id_.supprime_le) : '') }));
+      if (v.verification === 'refusee' && v.motif_refus) si.appendChild(el('p', { 'class': 'text-sm text-red-700', text: 'Refusé : ' + v.motif_refus }));
+      if (id_.piece_chemin || id_.selfie_chemin) {
+        var docs = el('div', { 'class': 'docs mt-2' });
+        [[id_.piece_chemin, 'Pièce'], [id_.selfie_chemin, 'Selfie']].forEach(function (d) {
+          if (!d[0]) return;
+          var b = el('button', { type: 'button', 'aria-label': 'Agrandir : ' + d[1] }, [el('small', { text: d[1] })]);
+          docs.appendChild(b);
+          sb.storage.from('identites').createSignedUrl(d[0], 600).then(function (r) {     // lien temporaire (10 min) vers le stockage privé
+            if (r.error || !r.data) { b.appendChild(el('span', { 'class': 'text-xs text-red-600 p-2 block', text: 'Document indisponible' })); return; }
+            var u = r.data.signedUrl; b.insertBefore(el('img', { src: u, alt: d[1] }), b.firstChild);
+            b.onclick = function () { $('photo-grande').src = u; ouvrir('modal-photo'); };
+          });
+        });
+        si.appendChild(docs);
+      }
+    }
+    var bv = el('div', { 'class': 'flex flex-wrap gap-2 mt-3' });
+    if (v.verification !== 'validee' && id_) bv.appendChild(bouton('Valider l’identité', 'prod-edit', function () { executer(rpc('admin_verifier', { p_vendeur: v.id, p_decision: 'validee' }), 'Identité validée ✓', function () { return actualiserApres(v.id); }); }, 'fa-check'));
+    if (id_ && v.verification !== 'refusee') bv.appendChild(bouton(v.verification === 'validee' ? 'Revérifier : refuser' : 'Refuser', 'prod-del', function () {
+      demander('Refuser les documents', 'Le vendeur verra ce motif et pourra renvoyer ses photos. Sa boutique est masquée tant que ce n’est pas fait.', '', true).then(function (m) {
+        if (m) executer(rpc('admin_verifier', { p_vendeur: v.id, p_decision: 'refusee', p_motif: m }), 'Documents refusés', function () { return actualiserApres(v.id); });
+      });
+    }, 'fa-times'));
+    si.appendChild(bv); z.appendChild(si);
+
+    // — Accès : essai / abonnement / limite —
+    var sa = el('div', { 'class': 'section-v' }, [el('h3', { text: 'Essai, abonnement et limite' })]);
+    var texteAcces = { non_demarre: 'Essai de ' + v.essai_jours + ' jours, pas encore démarré (aucun produit ajouté).', essai: 'Essai : ' + e.jours_restants + ' jour(s) restant(s), fin le ' + date(e.fin) + '.',
+                       abonne: 'Abonné (' + (v.formule_nom || 'abonnement') + ') jusqu’au ' + date(e.fin) + '.', expire: 'Expiré depuis le ' + date(e.fin) + ' : boutique masquée aux visiteurs.' }[e.acces] || '';
+    sa.appendChild(el('p', { 'class': 'text-sm text-slate-700', text: texteAcces }));
+    sa.appendChild(el('p', { 'class': 'text-sm text-slate-600', text: 'Produits : ' + v.nb_produits + ' / ' + v.max_produits + (v.nb_masques_admin ? ' (' + v.nb_masques_admin + ' masqué(s) par vous)' : '') + ' · Clics « Commander » : ' + nb(v.clics_commander) }));
+    var ba = el('div', { 'class': 'flex flex-wrap gap-2 mt-3' });
+    ba.appendChild(bouton('Essai +7 j', 'prod-hide', function () { executer(rpc('admin_prolonger_essai', { p_vendeur: v.id, p_jours: 7 }), 'Essai prolongé de 7 jours ✓', function () { return actualiserApres(v.id); }); }, 'fa-gift'));
+    ba.appendChild(bouton('Essai : autre durée', 'prod-hide', function () {
+      demander('Prolonger (ou raccourcir) l’essai', 'Nombre de jours à ajouter (ex. 14) ou à retirer (ex. -3).', '14', 1).then(function (m) {
+        var j = parseInt(m, 10); if (!m) return; if (!j) return toast('Nombre de jours invalide.');
+        executer(rpc('admin_prolonger_essai', { p_vendeur: v.id, p_jours: j }), 'Essai modifié ✓', function () { return actualiserApres(v.id); });
+      });
+    }, 'fa-hourglass-half'));
+    ba.appendChild(bouton('Activer l’abonnement', 'prod-edit', function () { activerAbonnement(v); }, 'fa-crown'));
+    if (e.acces === 'abonne') ba.appendChild(bouton('Arrêter l’abonnement', 'prod-del', function () {
+      if (!window.confirm('Arrêter l’abonnement de « ' + v.nom + ' » maintenant ? Sa boutique sera masquée aux visiteurs.')) return;
+      executer(rpc('admin_activer', { p_vendeur: v.id, p_jours: 0 }), 'Abonnement arrêté', function () { return actualiserApres(v.id); });
+    }, 'fa-stop'));
+    ba.appendChild(bouton('Limite de produits', 'prod-hide', function () {
+      demander('Limite de produits', 'Nombre maximum de produits pour « ' + v.nom + ' » (0 à 5000). Elle a ' + v.nb_produits + ' produit(s).', String(v.max_produits), 1).then(function (m) {
+        if (m === null) return; var n = parseInt(m, 10); if (!(n >= 0 && n <= 5000)) return toast('Limite invalide (0 à 5000).');
+        executer(rpc('admin_limite', { p_vendeur: v.id, p_max: n }), 'Limite : ' + n + ' produits ✓', function () { return actualiserApres(v.id); });
+      });
+    }, 'fa-box-open'));
+    sa.appendChild(ba); z.appendChild(sa);
+
+    // — Modération —
+    var sm = el('div', { 'class': 'section-v' }, [el('h3', { text: 'Modération' })]);
+    if (v.suspendu) sm.appendChild(el('p', { 'class': 'text-sm text-red-700', text: 'Suspendue : ' + v.motif_suspension }));
+    sm.appendChild(el('div', { 'class': 'flex flex-wrap gap-2' }, [v.suspendu
+      ? bouton('Réactiver la boutique', 'prod-edit', function () { executer(rpc('admin_suspendre', { p_vendeur: v.id, p_suspendre: false }), 'Boutique réactivée ✓', function () { return actualiserApres(v.id); }); }, 'fa-check')
+      : bouton('Suspendre la boutique', 'prod-del', function () {
+          demander('Suspendre la boutique', 'Motif visible par le vendeur (ex. document non conforme, produit interdit). La boutique est masquée immédiatement.', '', true).then(function (m) {
+            if (m) executer(rpc('admin_suspendre', { p_vendeur: v.id, p_suspendre: true, p_motif: m }), 'Boutique suspendue', function () { return actualiserApres(v.id); });
+          });
+        }, 'fa-ban')]));
+    var zp = el('div', { 'class': 'space-y-2 mt-3' }, [el('p', { 'class': 'text-sm text-slate-500', text: 'Chargement des produits…' })]);
+    sm.appendChild(zp); z.appendChild(sm);
+    chargerProduitsVendeur(v, zp);
+
+    // — Zone sensible —
+    var sd = el('div', { 'class': 'section-v' }, [el('h3', { 'class': 'text-red-700', text: 'Supprimer ce vendeur' }),
+      el('p', { 'class': 'text-xs text-slate-500', text: 'Supprime définitivement la boutique, ses produits, ses photos, ses documents et ses messages. Irréversible.' })]);
+    sd.appendChild(el('div', { 'class': 'mt-2' }, [bouton('Supprimer définitivement', 'prod-del', function () { supprimerVendeur(v); }, 'fa-trash')]));
+    z.appendChild(sd);
+  }
+
+  function chargerProduitsVendeur(v, zp) {
+    sb.from('produits').select('id,nom,prix,images,miniatures,visible,masque_admin,motif_masque').eq('vendeur_id', v.id).order('cree_le', { ascending: false }).limit(200).then(function (r) {
+      if (A.fiche !== v.id) return;
+      zp.textContent = '';
+      if (r.error) { zp.appendChild(el('p', { 'class': 'form-error', text: msg(r.error) })); return; }
+      if (!r.data.length) { zp.appendChild(el('p', { 'class': 'text-sm text-slate-500', text: 'Aucun produit.' })); return; }
+      r.data.forEach(function (p) {
+        var img = NB.miniature(p, 0);
+        var info = el('div', { 'class': 'min-w-0 flex-1' }, [el('strong', { 'class': 'block truncate text-sm', text: p.nom }),
+          el('span', { 'class': 'text-xs text-slate-500', text: NB.prix(p.prix) + (p.visible ? '' : ' · masqué par le vendeur') }),
+          p.masque_admin ? el('span', { 'class': 'block text-xs text-red-700', text: 'Masqué par vous : ' + p.motif_masque }) : null]);
+        var act = p.masque_admin
+          ? bouton('Rétablir', 'prod-edit', function () { executer(rpc('admin_masquer_produit', { p_produit: p.id, p_masquer: false }), 'Produit rétabli ✓', function () { return actualiserApres(v.id); }); }, 'fa-eye')
+          : bouton('Masquer', 'prod-del', function () {
+              demander('Masquer « ' + p.nom + ' »', 'Motif visible par le vendeur (ex. produit interdit, contrefaçon, photo inappropriée). Le vendeur ne pourra pas le rétablir lui-même.', '', true).then(function (m) {
+                if (m) executer(rpc('admin_masquer_produit', { p_produit: p.id, p_masquer: true, p_motif: m }), 'Produit masqué', function () { return actualiserApres(v.id); });
+              });
+            }, 'fa-eye-slash');
+        zp.appendChild(el('div', { 'class': 'mini-prod' + (p.masque_admin ? ' masque' : '') }, [img ? el('img', { src: img, alt: '', loading: 'lazy' }) : el('span', { 'class': 'w-12 h-12' }), info, act]));
+      });
+    });
+  }
+
+  function activerAbonnement(v) {
+    chargerFormules().then(function () {
+      var noms = A.formules.map(function (f) { return f.nom + ' (' + f.duree_jours + ' j, ' + f.max_produits + ' produits)'; }).join(' · ');
+      demander('Activer l’abonnement', 'Indiquez le NOM d’une formule (' + (noms || 'aucune') + ') ou un nombre de jours (ex. 30). Les jours s’ajoutent à l’abonnement en cours.', A.formules[0] ? A.formules[0].nom : '30', 1).then(function (m) {
+        if (!m) return;
+        var f = A.formules.filter(function (x) { return x.nom.toLowerCase() === m.toLowerCase(); })[0], j = parseInt(m, 10);
+        var params = f ? { p_vendeur: v.id, p_jours: f.duree_jours, p_formule: f.nom, p_max: f.max_produits } : (j > 0 ? { p_vendeur: v.id, p_jours: j, p_formule: 'Abonnement', p_max: null } : null);
+        if (!params) return toast('Formule inconnue ou nombre de jours invalide.');
+        executer(rpc('admin_activer', params), 'Abonnement activé ✓', function () { return actualiserApres(v.id); });
+      });
+    });
+  }
+
+  function supprimerVendeur(v) {
+    demander('Supprimer « ' + v.nom + ' »', 'Pour confirmer, écrivez le lien de la boutique : ' + v.slug, '', 1).then(function (m) {
+      if (m === null) return;
+      if (m.trim().toLowerCase() !== v.slug) return toast('Le lien ne correspond pas : rien n’a été supprimé.');
+      occupe('Suppression des fichiers…');
+      rpc('admin_fichiers_vendeur', { p_vendeur: v.id }).then(function (f) {
+        var p1 = f.images && f.images.length ? sb.storage.from('boutique-images').remove(f.images) : Promise.resolve();
+        var p2 = f.identites && f.identites.length ? sb.storage.from('identites').remove(f.identites) : Promise.resolve();
+        return Promise.all([p1, p2]);
+      }).then(function () { return rpc('admin_supprimer_vendeur', { p_vendeur: v.id }); })
+        .then(function () { fermer('modal-vendeur'); toast('Vendeur supprimé.'); return actualiserApres(null); })
+        .catch(function (e) { toast(msg(e)); }).then(function () { occupe(false); });
+    });
+  }
+
+  /* ═════════════════════════════ PAIEMENTS ═════════════════════════════ */
+  function listePaiements(statut, n) {
+    var q = sb.from('paiements').select('*').order('cree_le', { ascending: false }).limit(n || 50);
+    if (statut) q = q.eq('statut', statut);
+    return q.then(function (r) { if (r.error) throw r.error; return r.data || []; });
+  }
+  function nomVendeur(id) { var v = vendeurParId(id); return v ? v.nom + ' (?vendeur=' + v.slug + ')' : 'Vendeur supprimé'; }
+  function dessinerPaiementsDans(z, liste, compact) {
+    z.textContent = '';
+    if (!liste.length) { z.appendChild(el('p', { 'class': 'text-sm text-slate-500', text: 'Aucun paiement en attente.' })); return; }
+    liste.forEach(function (p) {
+      var carte = el('div', { 'class': 'carte-a' }, [
+        el('div', { 'class': 'flex justify-between gap-2' }, [el('strong', { 'class': 'text-brand-navy', text: nomVendeur(p.vendeur_id) }), el('strong', { 'class': 'text-deal whitespace-nowrap', text: NB.prix(p.montant) })]),
+        el('p', { 'class': 'text-sm text-slate-600', text: 'Formule ' + p.formule_nom + ' (' + p.duree_jours + ' j, ' + p.max_produits + ' produits) · ' + date(p.cree_le, true) }),
+        el('p', { 'class': 'text-sm' }, [el('strong', { text: p.operateur }), ' · Réf. ', el('strong', { 'class': 'font-mono', text: p.reference }), ' · Payé par +' + p.telephone])]);
+      var b = el('div', { 'class': 'flex flex-wrap gap-2 mt-2' }, [
+        bouton('Confirmer', 'prod-edit', function () {
+          if (!window.confirm('Avez-vous bien reçu ' + NB.prix(p.montant) + ' (réf. ' + p.reference + ') ? L’abonnement sera activé.')) return;
+          executer(rpc('admin_traiter_paiement', { p_paiement: p.id, p_accepter: true }), 'Paiement confirmé, abonnement activé ✓', apresPaiement);
+        }, 'fa-check'),
+        bouton('Refuser', 'prod-del', function () {
+          demander('Refuser le paiement', 'Motif visible par le vendeur (ex. référence introuvable, montant incomplet).', '', true).then(function (m) {
+            if (m) executer(rpc('admin_traiter_paiement', { p_paiement: p.id, p_accepter: false, p_motif: m }), 'Paiement refusé', apresPaiement);
+          });
+        }, 'fa-times')]);
+      if (!compact) b.appendChild(bouton('Fiche du vendeur', 'prod-hide', function () { ouvrirFiche(p.vendeur_id); }, 'fa-store'));
+      carte.appendChild(b); z.appendChild(carte);
+    });
+  }
+  function apresPaiement() { return chargerTableau().then(function () { if (A.ongletActif === 'paiements') chargerPaiements(); }); }
+  function chargerPaiements() {
+    return Promise.all([listePaiements('en_attente', 100), listePaiements(null, 60), chargerVendeurs(false)]).then(function (r) {
+      dessinerPaiementsDans($('p-attente'), r[0], false);
+      var h = $('p-historique'); h.textContent = '';
+      r[1].filter(function (p) { return p.statut !== 'en_attente'; }).forEach(function (p) {
+        h.appendChild(el('p', { 'class': 'py-1 border-b border-slate-100 text-slate-600', text: date(p.cree_le) + ' · ' + nomVendeur(p.vendeur_id) + ' · ' + p.formule_nom + ' · ' + NB.prix(p.montant) + ' · ' + (p.statut === 'confirme' ? '✅ confirmé' : '❌ refusé' + (p.motif ? ' (' + p.motif + ')' : '')) }));
+      });
+      if (!h.childNodes.length) h.appendChild(el('p', { 'class': 'text-slate-500', text: 'Aucun paiement traité pour le moment.' }));
+    }).catch(function (e) { toast(msg(e)); });
+  }
+
+  /* ═════════════════════════════ MESSAGES ═════════════════════════════ */
+  function chargerConversations() {
+    return Promise.all([rpc('admin_conversations'), chargerVendeurs(false)]).then(function (r) {
+      var z = $('m-conversations'); z.textContent = '';
+      if (!r[0].length) { z.appendChild(el('p', { 'class': 'text-sm text-slate-500 text-center py-6', text: 'Aucune conversation. Touchez « Nouveau » pour écrire à un vendeur ou à tous.' })); return; }
+      r[0].forEach(function (c) {
+        var b = el('button', { type: 'button', 'class': 'ligne-v' }, [el('span', { 'class': 'min-w-0 flex-1' }, [
+          el('span', { 'class': 'flex justify-between gap-2' }, [el('strong', { 'class': 'truncate text-brand-navy', text: c.nom }), el('span', { 'class': 'text-xs text-slate-400 whitespace-nowrap', text: date(c.date, true) })]),
+          el('span', { 'class': 'block text-sm text-slate-600 truncate', text: (c.de_admin ? 'Vous : ' : '') + c.dernier }),
+          c.non_lus ? el('span', { 'class': 'pastilles' }, [badge(c.non_lus + ' non lu(s)', 'badge-review')]) : null])]);
+        b.onclick = function () { ouvrirConversation(c.vendeur_id); };
+        z.appendChild(b);
+      });
+    }).catch(function (e) { toast(msg(e)); });
+  }
+  /** id = vendeur précis (conversation) ; id = null = nouveau message (choix du destinataire, « tous » possible) */
+  function ouvrirConversation(id) {
+    A.conv = id; erreur('conv-error', ''); $('conv-texte').value = '';
+    var fil = $('conv-fil'); fil.textContent = ''; fil.classList.toggle('hidden', !id);
+    $('conv-choix').classList.toggle('hidden', !!id);
+    if (!id) {
+      $('conv-titre').textContent = 'Nouveau message';
+      var s = $('conv-dest'); s.textContent = '';
+      s.appendChild(el('option', { value: '', text: '📣 Tous les vendeurs (' + (A.vendeurs || []).length + ')' }));
+      (A.vendeurs || []).forEach(function (v) { s.appendChild(el('option', { value: v.id, text: v.nom + ' — ' + v.slug })); });
+    } else {
+      var v = vendeurParId(id); $('conv-titre').textContent = v ? v.nom : 'Conversation';
+      fil.appendChild(el('p', { 'class': 'text-sm text-slate-500', text: 'Chargement…' }));
+      sb.from('messages').select('*').eq('vendeur_id', id).order('cree_le', { ascending: false }).limit(100).then(function (r) {
+        fil.textContent = '';
+        (r.data || []).slice().reverse().forEach(function (m) { fil.appendChild(el('div', { 'class': 'bulle ' + (m.de_admin ? 'bulle-moi' : 'bulle-admin') }, [m.texte, el('time', { text: (m.de_admin ? 'Vous · ' : 'Vendeur · ') + date(m.cree_le, true) })])); });
+        if (!fil.childNodes.length) fil.appendChild(el('p', { 'class': 'text-sm text-slate-500', text: 'Aucun message pour le moment.' }));
+        fil.scrollTop = fil.scrollHeight;
+        if ((r.data || []).some(function (m) { return !m.de_admin && !m.lu; })) rpc('admin_marquer_lus', { p_vendeur: id }).then(function () { chargerTableau(); if (A.ongletActif === 'messages') chargerConversations(); }).catch(function () { });
+      });
+    }
+    ouvrir('modal-conv');
+  }
+  function envoyerConversation(ev) {
+    ev.preventDefault(); erreur('conv-error', '');
+    var texte = $('conv-texte').value.trim(); if (!texte) return erreur('conv-error', 'Écrivez votre message.');
+    var dest = A.conv || $('conv-dest').value || null;
+    var type = A.conv ? 'message' : (document.querySelector('input[name="conv-type"]:checked') || {}).value || 'message';
+    if (!dest && !window.confirm('Envoyer à TOUS les vendeurs (' + (A.vendeurs || []).length + ') ?')) return;
+    var btn = $('btn-conv-envoyer'); btn.disabled = true;
+    rpc('admin_envoyer', { p_vendeur: dest, p_texte: texte, p_type: type, p_titre: $('conv-annonce-titre').value.trim() }).then(function (n) {
+      toast((type === 'annonce' ? 'Annonce envoyée' : 'Message envoyé') + ' à ' + n + ' vendeur' + (n > 1 ? 's' : '') + ' ✓');
+      if (A.conv) ouvrirConversation(A.conv); else fermer('modal-conv');
+      if (A.ongletActif === 'messages') chargerConversations();
+    }).catch(function (e) { erreur('conv-error', msg(e)); }).then(function () { btn.disabled = false; });
+  }
+
+  /* ═════════════════════════════ RÉGLAGES + FORMULES ═════════════════════════════ */
+  function chargerReglages() {
+    var p = (A.tableau && A.tableau.plateforme) || {};
+    $('r-nom').value = p.nom || ''; $('r-inscriptions').checked = p.inscriptions_ouvertes !== false;
+    Array.prototype.forEach.call(document.querySelectorAll('input[name="r-publication"]'), function (r) { r.checked = r.value === p.publication; });
+    $('r-essai').value = p.essai_jours; $('r-max').value = p.max_produits_defaut; $('r-docs').value = p.docs_conservation_jours;
+    $('r-pnum').value = p.paiement_numero || ''; $('r-pnom').value = p.paiement_nom || ''; $('r-pinst').value = p.paiement_instructions || ''; $('r-support').value = p.whatsapp_support || '';
+    $('tous-limite').value = p.max_produits_defaut || '';
+    chargerFormules().then(dessinerFormules);
+  }
+  function enregistrerReglages(ev) {
+    ev.preventDefault(); erreur('reglages-error', '');
+    var entier = function (id, min, max) { var n = parseInt($(id).value, 10); return n >= min && n <= max ? n : NaN; };
+    var d = { nom: $('r-nom').value.trim(), publication: (document.querySelector('input[name="r-publication"]:checked') || {}).value, inscriptions_ouvertes: $('r-inscriptions').checked,
+              essai_jours: entier('r-essai', 0, 365), max_produits_defaut: entier('r-max', 1, 5000), docs_conservation_jours: entier('r-docs', 0, 3650),
+              paiement_numero: NB.chiffres($('r-pnum').value), paiement_nom: $('r-pnom').value.trim(), paiement_instructions: $('r-pinst').value.trim(), whatsapp_support: NB.chiffres($('r-support').value) };
+    if (d.nom.length < 2) return erreur('reglages-error', 'Indiquez le nom de la plateforme.');
+    if (!d.publication) return erreur('reglages-error', 'Choisissez le mode de publication.');
+    if (isNaN(d.essai_jours) || isNaN(d.max_produits_defaut) || isNaN(d.docs_conservation_jours)) return erreur('reglages-error', 'Vérifiez les nombres (essai 0 à 365 jours, limite 1 à 5000, documents 0 à 3650 jours).');
+    if (d.paiement_numero && (d.paiement_numero.length < 8 || d.paiement_numero.length > 15)) return erreur('reglages-error', 'Numéro Mobile Money : 8 à 15 chiffres avec l’indicatif.');
+    if (d.whatsapp_support && (d.whatsapp_support.length < 8 || d.whatsapp_support.length > 15)) return erreur('reglages-error', 'WhatsApp du support : 8 à 15 chiffres avec l’indicatif.');
+    executer(rpc('admin_reglages', { p: d }), 'Réglages enregistrés ✓', function (pl) { if (A.tableau) A.tableau.plateforme = pl; $('plateforme-nom').textContent = pl.nom; return chargerTableau(); })
+      .catch(function (e) { erreur('reglages-error', msg(e)); });
+  }
+  function chargerFormules() {
+    return sb.from('formules').select('*').order('ordre', { ascending: true }).order('cree_le', { ascending: true }).then(function (r) { if (r.error) throw r.error; A.formules = r.data || []; return A.formules; });
+  }
+  function dessinerFormules() {
+    var z = $('formules-liste'); z.textContent = '';
+    if (!A.formules.length) z.appendChild(el('p', { 'class': 'text-sm text-slate-500', text: 'Aucune formule : les vendeurs ne pourront pas s’abonner.' }));
+    A.formules.forEach(function (f) { z.appendChild(editeurFormule(f)); });
+  }
+  function champ(label, attrs) { var i = el('input', Object.assign({ 'class': 'field' }, attrs)); return { bloc: el('label', { 'class': 'block' }, [el('span', { 'class': 'field-label', text: label }), i]), input: i }; }
+  function editeurFormule(f) {
+    var nom = champ('Nom', { type: 'text', maxlength: 40, value: f.nom || '' }), prix = champ('Prix (' + cfg.devise + ')', { type: 'number', min: 0, inputmode: 'numeric', value: f.prix === undefined ? '' : f.prix });
+    var duree = champ('Durée (jours)', { type: 'number', min: 1, max: 3650, inputmode: 'numeric', value: f.duree_jours || 30 }), max = champ('Produits max', { type: 'number', min: 1, max: 5000, inputmode: 'numeric', value: f.max_produits || 100 });
+    var desc = champ('Description courte', { type: 'text', maxlength: 200, value: f.description || '' }); desc.bloc.classList.add('large');
+    var actif = el('input', { type: 'checkbox', 'class': 'w-5 h-5' }); actif.checked = f.actif !== false;
+    var bas = el('div', { 'class': 'large flex flex-wrap items-center gap-2' }, [el('label', { 'class': 'flex items-center gap-2 text-sm font-semibold mr-auto' }, [actif, ' Proposée aux vendeurs'])]);
+    bas.appendChild(bouton('Enregistrer', 'prod-edit', function () {
+      var ligne = { nom: nom.input.value.trim(), prix: parseInt(prix.input.value, 10), duree_jours: parseInt(duree.input.value, 10), max_produits: parseInt(max.input.value, 10), description: desc.input.value.trim(), actif: actif.checked };
+      if (ligne.nom.length < 2 || !(ligne.prix >= 0) || !(ligne.duree_jours >= 1) || !(ligne.max_produits >= 1)) return toast('Formule incomplète : nom, prix, durée et limite.');
+      if (!f.id) ligne.ordre = A.formules.length + 1;
+      var q = f.id ? sb.from('formules').update(ligne).eq('id', f.id).select().single() : sb.from('formules').insert(ligne).select().single();
+      executer(q.then(function (r) { if (r.error) throw r.error; }), 'Formule enregistrée ✓', function () { return chargerFormules().then(dessinerFormules); });
+    }, 'fa-check'));
+    if (f.id) bas.appendChild(bouton('Supprimer', 'prod-del', function () {
+      if (!window.confirm('Supprimer la formule « ' + f.nom + ' » ? (Pour la cacher sans la supprimer, décochez « Proposée aux vendeurs ».)')) return;
+      executer(sb.from('formules').delete().eq('id', f.id).then(function (r) { if (r.error) throw r.error; }), 'Formule supprimée', function () { return chargerFormules().then(dessinerFormules); });
+    }, 'fa-trash'));
+    return el('div', { 'class': 'formule-ed' }, [nom.bloc, prix.bloc, duree.bloc, max.bloc, desc.bloc, bas]);
+  }
+
+  /* ═════════════════════════════ JOURNAL ═════════════════════════════ */
+  var LIB_ACTIONS = { verification_validee: 'Identité validée', verification_refusee: 'Documents refusés', suspension: 'Boutique suspendue', reactivation: 'Boutique réactivée',
+    limite: 'Limite de produits', limite_tous: 'Limite de tous les vendeurs', essai: 'Essai modifié', abonnement: 'Abonnement', paiement_refuse: 'Paiement refusé',
+    produit_masque: 'Produit masqué', produit_retabli: 'Produit rétabli', message: 'Message', message_tous: 'Message à tous', annonce: 'Annonce', annonce_tous: 'Annonce à tous',
+    reglages: 'Réglages', suppression: 'Vendeur supprimé' };
+  function chargerJournal() {
+    sb.from('journal_admin').select('*').order('cree_le', { ascending: false }).limit(150).then(function (r) {
+      var z = $('journal-liste'); z.textContent = '';
+      if (r.error) { z.appendChild(el('p', { 'class': 'form-error', text: msg(r.error) })); return; }
+      if (!r.data.length) { z.appendChild(el('p', { 'class': 'text-slate-500', text: 'Aucune action pour le moment.' })); return; }
+      r.data.forEach(function (j) {
+        var d = j.details || {}, detail = [d.motif, d.max !== undefined ? d.max + ' produits' : '', d.jours !== undefined ? d.jours + ' jour(s)' : '', d.texte, d.produit, d.vendeurs !== undefined ? d.vendeurs + ' vendeur(s)' : ''].filter(function (x) { return x !== undefined && x !== null && x !== ''; }).join(' · ');
+        z.appendChild(el('div', { 'class': 'journal-l' }, [el('strong', { text: LIB_ACTIONS[j.action] || j.action }), j.vendeur ? ' — ' + j.vendeur : '', detail ? el('span', { 'class': 'block text-slate-600', text: detail }) : null, el('time', { text: date(j.cree_le, true) + ' · ' + j.admin })]));
+      });
+    });
+  }
+
+  /* ═════════════════════════════ Démarrage ═════════════════════════════ */
+  function init() {
+    if (!window.supabase || !NB.configOk()) { vue('vue-connexion'); cacherLoader(); erreur('login-error', 'Configuration manquante : renseignez supabaseUrl et supabaseKey dans config.js.'); $('btn-google').disabled = true; return; }
+    sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
+    $('plateforme-nom').textContent = cfg.plateforme.nom;
+    $('btn-google').onclick = connexion; $('btn-logout').onclick = deconnexion; $('btn-refus-sortir').onclick = deconnexion;
+    Array.prototype.forEach.call(document.querySelectorAll('.onglet'), function (b) { b.onclick = function () { changerOnglet(b.getAttribute('data-onglet')); }; });
+    $('btn-actualiser').onclick = function () { occupe('Actualisation…'); chargerTableau().catch(function (e) { toast(msg(e)); }).then(function () { occupe(false); }); };
+    $('v-recherche').addEventListener('input', function () { clearTimeout(timerRecherche); timerRecherche = setTimeout(dessinerVendeurs, 200); });
+    $('v-filtre').addEventListener('change', dessinerVendeurs);
+    $('btn-tous-limite').onclick = function () {
+      var n = parseInt($('tous-limite').value, 10); if (!(n >= 1 && n <= 5000)) return toast('Limite invalide (1 à 5000).');
+      if (!window.confirm('Mettre la limite de TOUS les vendeurs à ' + n + ' produits ?')) return;
+      executer(rpc('admin_limite', { p_vendeur: null, p_max: n }), null, function (k) { toast('Limite de ' + n + ' produits appliquée à ' + k + ' vendeur(s) ✓'); return actualiserApres(null); });
+    };
+    $('btn-tous-message').onclick = function () { ouvrirConversation(null); };
+    $('btn-nouveau-message').onclick = function () { chargerVendeurs(false).then(function () { ouvrirConversation(null); }); };
+    $('form-conv').addEventListener('submit', envoyerConversation);
+    Array.prototype.forEach.call(document.querySelectorAll('input[name="conv-type"]'), function (r) { r.addEventListener('change', function () { $('conv-titre-bloc').classList.toggle('hidden', r.value !== 'annonce' || !r.checked); }); });
+    $('form-reglages').addEventListener('submit', enregistrerReglages);
+    $('btn-formule-ajouter').onclick = function () { $('formules-liste').appendChild(editeurFormule({ actif: true })); };
+    Array.prototype.forEach.call(document.querySelectorAll('[data-fermer]'), function (b) { b.onclick = function () { fermer(b.getAttribute('data-fermer')); }; });
+    ['modal-vendeur', 'modal-conv', 'modal-photo'].forEach(function (id) { $(id).addEventListener('click', function (e) { if (e.target === this) fermer(id); }); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') ['modal-photo', 'modal-conv', 'modal-vendeur'].some(function (id) { if (!$(id).classList.contains('hidden')) { fermer(id); return true; } }); });
+
+    sb.auth.onAuthStateChange(function (evt) { if (evt === 'SIGNED_OUT') setTimeout(function () { vue('vue-connexion'); }, 0); });
+    sb.auth.getSession().then(function (r) { if (r.data && r.data.session) verifier(r.data.session); else { vue('vue-connexion'); cacherLoader(); } })
+      .catch(function () { vue('vue-connexion'); cacherLoader(); });
+    setTimeout(cacherLoader, 8000);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+})();

@@ -1,0 +1,351 @@
+/* ============================================================================
+   shared.js — petits outils communs au site visiteur (app.js), à l'espace vendeur (vendeur.js)
+   et à l'espace administrateur (admin.js). Aucune logique métier ici.
+   PLATEFORME MULTI-VENDEURS : la boutique affichée est choisie par l'adresse
+     • « /?vendeur=chez-awa »  → boutique « chez-awa » ;
+     • « /v/<code> »           → lien de partage d'un produit (la fonction Cloudflare indique la boutique dans la page) ;
+     • « / »                   → page d'accueil de la plateforme (aucune donnée chargée).
+   ============================================================================ */
+(function () {
+  'use strict';
+
+  var DEFAUTS = {
+    backend: 'supabase', apiUrl: '/api', supabaseUrl: '', supabaseKey: '', cacheMinutes: 5, cacheAffichageMaxHeures: 24, couleur: '#2563eb', devise: 'FCFA',
+    lotAffichage: 12, vitesseBande: 45, whatsappSupport: '', cleCache: 'nb_cache_v1', cleePanier: 'nb_panier_v1',
+    boutonsGrille: true, logo: '', protection: {}, enteteImage: {}, theme: {},  // réglages avancés (config.js) : lus par appliquerTheme()
+    typeBoutique: 'boutique', auto: {}, liensApercu: null,                      // MODE DOUBLE : désormais choisi PAR VENDEUR (inscription)
+    plateforme: {}                                                               // nom et textes de la page d'accueil de la plateforme
+  };
+  var cfg = {};
+  var src = window.NB_CONFIG || {};
+  Object.keys(DEFAUTS).forEach(function (k) { cfg[k] = (src[k] !== undefined && src[k] !== null) ? src[k] : DEFAUTS[k]; });
+  cfg.cleePanier = src.cleePanier || DEFAUTS.cleePanier;
+  cfg.plateforme = Object.assign({ nom: 'Nya Market', slogan: 'Créez votre boutique en ligne et vendez sur WhatsApp.' }, cfg.plateforme || {});
+
+  /* ══════════════════════════════════════════════════════════════════════════════════════════════
+     MULTI-VENDEURS — quelle boutique afficher ?
+     ══════════════════════════════════════════════════════════════════════════════════════════════ */
+  function slugValide(t) { t = String(t || '').toLowerCase().trim(); return /^[a-z0-9]+(-[a-z0-9]+)*$/.test(t) && t.length >= 3 && t.length <= 40 ? t : ''; }
+  var SLUG = '';
+  try { SLUG = slugValide(new URLSearchParams(location.search).get('vendeur')); } catch (e) { /* très vieux navigateur */ }
+  if (!SLUG) { var mv = document.querySelector('meta[name="nb-vendeur"]'); if (mv) SLUG = slugValide(mv.getAttribute('content')); }   // posée par la fonction Cloudflare
+  var CODE_V = (/\/v\/([0-9a-f]{8,32})\/?$/i.exec(location.pathname) || [])[1] || '';
+  CODE_V = CODE_V.toLowerCase();
+  // Une mémoire (cache) PAR BOUTIQUE : les données de deux vendeurs ne se mélangent jamais
+  cfg.cleCacheBase = cfg.cleCache;
+  cfg.cleCache = cfg.cleCache + '_' + (SLUG || (CODE_V ? 'p' + CODE_V : 'accueil'));
+  cfg.cleePanierBase = cfg.cleePanier;
+
+
+  /* ══════════════════════════════════════════════════════════════════════════════════════════════
+     MODE DOUBLE — boutique classique OU concessionnaire automobile (config.js > typeBoutique)
+     Tout le mode « auto » vit dans des fichiers SÉPARÉS (auto.js / auto.css pour le site, vendeur-auto.js pour
+     l'espace vendeur), chargés UNIQUEMENT si typeBoutique = 'auto'. Une boutique classique ne télécharge rien de plus.
+     Ici : seulement les définitions communes aux deux fichiers (une seule liste de champs à maintenir).
+     ══════════════════════════════════════════════════════════════════════════════════════════════ */
+  var AUTO = false;                    // MULTI-VENDEURS : le type vient de la boutique affichée (activerAuto, plus bas)
+  cfg.auto = cfg.auto || {};
+  // Liens de partage avec aperçu (photo + prix du produit dans WhatsApp/Facebook) : actifs par défaut (fonction Cloudflare)
+  if (cfg.liensApercu === null || cfg.liensApercu === undefined) cfg.liensApercu = true;
+
+  /** Champs de la fiche technique d'un véhicule (stockés dans produits.attributs, en JSON).
+      type : texte | nombre | choix | ouinon | lien.  carte : affiché sous le prix dans la grille.  filtre : proposé dans les filtres.
+      Pour MASQUER un champ chez un client : config.js > auto.champsMasques: ['places', 'moteur'].
+      Pour AJOUTER un champ : ajoutez une ligne ici (rien à changer dans la base de données). */
+  var CHAMPS_AUTO = [
+    { k: 'marque', label: 'Marque', type: 'texte', max: 40, filtre: true, suggestions: ['Toyota', 'Mercedes-Benz', 'Honda', 'Hyundai', 'Kia', 'Lexus', 'Nissan', 'Peugeot', 'Renault', 'Ford', 'Volkswagen', 'BMW', 'Mitsubishi', 'Suzuki', 'Chevrolet', 'Audi', 'Land Rover', 'Mazda', 'Isuzu'] },
+    { k: 'modele', label: 'Modèle', type: 'texte', max: 60, exemple: 'Corolla, RAV4, Classe C…' },
+    { k: 'annee', label: 'Année', type: 'nombre', min: 1950, max: 2035, carte: true, filtre: true },
+    { k: 'km', label: 'Kilométrage', type: 'nombre', min: 0, max: 3000000, unite: 'km', carte: true },
+    { k: 'carburant', label: 'Carburant', type: 'choix', options: ['Essence', 'Diesel', 'Hybride', 'Électrique', 'GPL'], carte: true, filtre: true },
+    { k: 'boite', label: 'Boîte', type: 'choix', options: ['Manuelle', 'Automatique'], carte: true, filtre: true },
+    { k: 'etat', label: 'État', type: 'choix', options: ['Neuf', 'Venu (importé)', 'Occasion locale'], filtre: true },
+    { k: 'provenance', label: 'Provenance', type: 'texte', max: 40, suggestions: ['France', 'Belgique', 'Allemagne', 'USA', 'Canada', 'Dubaï', 'Corée', 'Chine', 'Japon'] },
+    { k: 'dedouane', label: 'Dédouané', type: 'ouinon' },
+    { k: 'papiers', label: 'Papiers', type: 'choix', options: ['Complets', 'En cours', 'À faire'] },
+    { k: 'couleur', label: 'Couleur', type: 'texte', max: 30 },
+    { k: 'moteur', label: 'Moteur', type: 'texte', max: 40, exemple: '2.0 L, 4 cylindres' },
+    { k: 'places', label: 'Places', type: 'nombre', min: 1, max: 60 },
+    { k: 'video', label: 'Vidéo (lien TikTok, YouTube, Facebook)', type: 'lien', horsTableau: true },
+    { k: 'prixMention', label: 'Affichage du prix', type: 'choix', options: ['À partir de', 'Prix négociable'], horsTableau: true }
+  ].filter(function (c) { return (cfg.auto.champsMasques || []).indexOf(c.k) < 0; });
+  var STATUTS = { disponible: 'Disponible', reserve: 'Réservé', vendu: 'Vendu' };
+
+  /** Attributs d'un produit, nettoyés (objet simple, valeurs courtes) — jamais d'erreur même si la colonne n'existe pas. */
+  function attributs(p) {
+    var a = p && p.attributs; if (!a || typeof a !== 'object' || Array.isArray(a)) return {};
+    return a;
+  }
+  function statut(p) { var s = p && p.statut; return STATUTS[s] ? s : 'disponible'; }
+
+  /* Chargement d'un module séparé (auto.js, vendeur-auto.js…) avec le même numéro de version ?v= que shared.js */
+  var VERSION = (function () { var sc = document.currentScript, m = /[?&]v=([^&#]+)/.exec((sc && sc.src) || ''); return m ? m[1] : ''; })();
+  var modules = {};
+  function module(nom) {
+    if (modules[nom]) return modules[nom];
+    modules[nom] = new Promise(function (ok, ko) {
+      var sc = document.createElement('script');
+      sc.src = nom + '.js' + (VERSION ? '?v=' + VERSION : '');
+      sc.onload = ok; sc.onerror = function () { ko(new Error('Module « ' + nom + ' » introuvable.')); };
+      document.head.appendChild(sc);
+    });
+    return modules[nom];
+  }
+  function feuille(nom) {
+    var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = nom + '.css' + (VERSION ? '?v=' + VERSION : '');
+    document.head.appendChild(l);
+  }
+
+  /** MULTI-VENDEURS : la boutique affichée est un concessionnaire → mode auto, avec SES réglages (horaires, commerciaux, crédit…).
+      À appeler AVANT de charger auto.js / vendeur-auto.js (ils lisent NB.estAuto et NB.cfg.auto au chargement). */
+  function activerAuto(options) {
+    if (window.NB.estAuto) return;
+    var o = options && typeof options === 'object' && !Array.isArray(options) ? options : {};
+    cfg.auto = Object.assign({}, cfg.auto, o);
+    window.NB.estAuto = true;
+    if (document.getElementById('grid')) feuille('auto');           // style du site visiteur seulement
+  }
+
+  // ── Choix du back-end : 'supabase' (comme avant) ou 'neon' (API Cloudflare Pages Functions + base Neon)
+  var NEON = String(cfg.backend).toLowerCase() === 'neon';
+  var API = String(cfg.apiUrl || '/api').replace(/\/+$/, '');
+
+  /** true si config.js est rempli pour le back-end choisi */
+  function configOk() {
+    if (NEON) return true;   // Neon : aucune clé dans le navigateur (tout est côté serveur)
+    return !!cfg.supabaseUrl && !/VOTRE/i.test(cfg.supabaseUrl) && !/VOTRE/i.test(cfg.supabaseKey);
+  }
+  /** Lecture publique (site visiteur) : même syntaxe de requête dans les deux modes */
+  function lirePublic(chemin, avecSession) {
+    var url, h = { Accept: 'application/json' };
+    if (NEON) { url = API + '/rest/' + chemin; }
+    else {
+      url = cfg.supabaseUrl.replace(/\/+$/, '') + '/rest/v1/' + chemin;
+      h.apikey = cfg.supabaseKey;
+      if (/^eyJ/.test(cfg.supabaseKey)) h.Authorization = 'Bearer ' + cfg.supabaseKey;   // ancienne clé « anon » (JWT)
+      var jt = avecSession ? jetonVendeur() : '';
+      if (jt) h.Authorization = 'Bearer ' + jt;      // le vendeur connecté sur ce navigateur voit l'aperçu de SA boutique masquée
+    }
+    return fetch(url, { headers: h }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    });
+  }
+  /** Jeton de session du vendeur connecté sur CE navigateur (enregistré par l'espace vendeur), s'il est encore valable. */
+  function jetonVendeur() {
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        if (!/^sb-.+-auth-token$/.test(k)) continue;
+        var s = JSON.parse(localStorage.getItem(k)) || {}; s = s.currentSession || s;
+        if (s.access_token && (!s.expires_at || s.expires_at * 1000 > Date.now() + 30000)) return s.access_token;
+      }
+    } catch (e) { /* stockage bloqué */ }
+    return '';
+  }
+
+  /** Boutique à afficher : immédiate avec « ?vendeur= » (ou la balise posée par la fonction Cloudflare) ;
+      pour un lien « /v/<code> » sans fonction Cloudflare, on demande à qui appartient le produit (1 petite requête). */
+  var promesseVendeur = null;
+  function resoudreVendeur() {
+    if (promesseVendeur) return promesseVendeur;
+    if (SLUG || !CODE_V || NEON || !configOk()) promesseVendeur = Promise.resolve(SLUG);
+    else promesseVendeur = lirePublic('rpc/apercu_produit?p_code=' + CODE_V).then(function (d) { SLUG = slugValide(d && d.slug); return SLUG; }, function () { return ''; });
+    return promesseVendeur.then(function (s) {
+      if (s) cfg.cleePanier = cfg.cleePanierBase + '_' + s;           // un panier PAR BOUTIQUE (la commande part au bon vendeur)
+      return s;
+    });
+  }
+
+  /* ── OPTIMISATION : boutique complète en UNE requête (fonction SQL boutique_publique(slug), script SQL/8-multi-vendeurs.sql)
+     • Une seule requête pour app.js ET promo.js : la promesse est partagée, aucun 2e appel.
+     • Requête GET : elle peut être servie par les caches intermédiaires du réseau.
+     • Réponse : { etat: 'ok', boutique, produits, annonces, slides } — ou { etat: 'suspendue' | 'expiree' | 'introuvable'… }. */
+  var promesseCatalogue = null;
+  function catalogueComplet() {
+    if (promesseCatalogue) return promesseCatalogue;
+    promesseCatalogue = resoudreVendeur().then(function (slug) {
+      if (!slug) throw new Error('aucune boutique');
+      return lirePublic('rpc/boutique_publique?p_slug=' + encodeURIComponent(slug), true);
+    }).then(function (d) {
+      if (!d || typeof d !== 'object' || !d.etat) throw new Error('réponse inattendue');
+      return d;
+    });
+    promesseCatalogue.catch(function () { /* évite l'avertissement « promesse rejetée non gérée » */ });
+    return promesseCatalogue;
+  }
+  /** Permet de relancer un téléchargement (bouton « Réessayer », rafraîchissement en arrière-plan) */
+  function oublierCatalogue() { promesseCatalogue = null; }
+
+  /** Statistique « Commander » du vendeur (1 petite requête, n'attend aucune réponse, ne bloque jamais la commande) */
+  function compterCommande() {
+    if (!SLUG || NEON || !configOk()) return;
+    try {
+      var h = { apikey: cfg.supabaseKey, 'Content-Type': 'application/json' };
+      if (/^eyJ/.test(cfg.supabaseKey)) h.Authorization = 'Bearer ' + cfg.supabaseKey;
+      fetch(cfg.supabaseUrl.replace(/\/+$/, '') + '/rest/v1/rpc/compter_commande', { method: 'POST', keepalive: true, body: JSON.stringify({ p_slug: SLUG }), headers: h })
+        .catch(function () { });
+    } catch (e) { /* sans gravité */ }
+  }
+
+  /** OPTIMISATION : miniature n°k d'un produit (≈ 400 px) si elle existe, sinon la grande photo. */
+  function miniature(p, k) {
+    k = k || 0;
+    var m = p && p.miniatures, im = p && p.images;
+    var u = (Array.isArray(m) && Array.isArray(im) && m.length === im.length) ? urlImage(m[k]) : '';
+    return u || urlImage(im && im[k]);
+  }
+
+  /** Chemin de stockage (« produits/uuid.webp ») retrouvé depuis l'adresse publique d'une image */
+  function cheminImage(u, bucket) {
+    u = String(u || '');
+    var marque = '/object/public/' + bucket + '/', i = u.indexOf(marque);
+    if (i >= 0) return decodeURIComponent(u.slice(i + marque.length).split('?')[0]);
+    var m = /\/([a-z0-9_-]{1,40}\/[0-9a-f-]{36}\.(?:webp|jpe?g|png))(?:\?.*)?$/i.exec(u);   // Neon / Cloudflare R2
+    return NEON && m ? m[1] : null;
+  }
+
+  // ── Icônes (SVG fixes, écrites ici : jamais construites à partir de données saisies par un utilisateur)
+  var ICONES = {
+    cart: '<circle cx="9" cy="20" r="1.6"/><circle cx="18" cy="20" r="1.6"/><path d="M2 3h3l2.4 12.2a1 1 0 0 0 1 .8h9.2a1 1 0 0 0 1-.8L20.5 8H6"/>',
+    share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 10.5l6.8-4M8.6 13.5l6.8 4"/>',
+    grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+    whatsapp: '<path d="M3 21l1.6-5A9 9 0 1 1 8 19.4L3 21z"/><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5l1.3-1.5-2-1-1 .8a3.5 3.5 0 0 1-1.6-1.6l.8-1-1-2z"/>',
+    pin: '<path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/>',
+    close: '<path d="M5 5l14 14M19 5L5 19"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    minus: '<path d="M5 12h14"/>',
+    trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',
+    left: '<path d="M15 5l-7 7 7 7"/>',
+    right: '<path d="M9 5l7 7-7 7"/>',
+    store: '<path d="M4 9l1.5-5h13L20 9M4 9v11h16V9M4 9a3 3 0 0 0 5.3 1.9A3 3 0 0 0 12 12a3 3 0 0 0 2.7-1.1A3 3 0 0 0 20 9M9.5 20v-5h5v5"/>',
+    eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    eyeoff: '<path d="M3 3l18 18M10.6 5.1A9.8 9.8 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4M6.5 6.6A17 17 0 0 0 2 12s3.6 7 10 7a9.6 9.6 0 0 0 4-.9M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
+    edit: '<path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/>',
+    up: '<path d="M5 15l7-7 7 7"/>',
+    down: '<path d="M5 9l7 7 7-7"/>',
+    image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M21 16l-5-5-8 8"/>',
+    logout: '<path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"/>',
+    external: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>'
+  };
+
+  function icon(nom, taille) {
+    var s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    s.setAttribute('viewBox', '0 0 24 24');
+    s.setAttribute('width', String(taille || 20));
+    s.setAttribute('height', String(taille || 20));
+    s.setAttribute('fill', 'none');
+    s.setAttribute('stroke', 'currentColor');
+    s.setAttribute('stroke-width', '2');
+    s.setAttribute('stroke-linecap', 'round');
+    s.setAttribute('stroke-linejoin', 'round');
+    s.setAttribute('aria-hidden', 'true');
+    s.setAttribute('focusable', 'false');
+    s.innerHTML = ICONES[nom] || '';          // contenu 100 % interne (table ICONES ci-dessus)
+    return s;
+  }
+
+  /** Crée un élément : el('div', {class:'a', 'data-x':1}, [enfants texte ou nœuds]) */
+  function el(tag, attrs, enfants) {
+    var n = document.createElement(tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) {
+      if (attrs[k] === false || attrs[k] === null || attrs[k] === undefined) return;
+      if (k === 'text') n.textContent = attrs[k]; else n.setAttribute(k, attrs[k] === true ? '' : String(attrs[k]));
+    });
+    (enfants || []).forEach(function (c) {
+      if (c === null || c === undefined || c === false) return;
+      n.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+    });
+    return n;
+  }
+
+  function prix(n) {
+    var v = Math.round(Number(n) || 0);
+    return String(v).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' ' + cfg.devise;
+  }
+
+  /** Adresse d'image acceptée : https uniquement */
+  function urlImage(u) { u = String(u || '').trim(); return /^https:\/\//i.test(u) ? u : ''; }
+
+  /** Logo d'une boutique : celui envoyé par le vendeur depuis son espace (vendeurs.logo_url). */
+  function logoUrl(b) { return urlImage(b && b.logo_url); }
+  /** Logo de la PLATEFORME (page d'accueil, espace administrateur) : fichier indiqué dans config.js (logo: 'logo/logo.webp'). */
+  function logoPlateforme() {
+    var l = String(cfg.logo || '').trim();
+    if (/^(\.\/)?[A-Za-z0-9_\-][A-Za-z0-9_\-.\/ ]*\.(png|jpe?g|webp|svg|gif|avif)(\?[A-Za-z0-9=._&-]{1,40})?$/i.test(l) && l.indexOf('..') < 0) return l.replace(/ /g, '%20');
+    if (/^https:\/\//i.test(l)) return l;
+    return '';
+  }
+
+  /** Lien de la bande défilante accepté : https://, /chemin, ?requête ou #ancre (jamais javascript:, data:…) */
+  function urlLien(u) { u = String(u || '').trim(); return /^(https:\/\/|\/|\?|#)/i.test(u) ? u : ''; }
+
+  function chiffres(t) { return String(t || '').replace(/\D+/g, ''); }
+
+  function nbMots(t) { t = String(t || '').trim(); return t ? t.split(/\s+/).length : 0; }
+
+  /** Couleur principale : applique --brand (couleur de la boutique affichée si elle est fournie, sinon config.js) */
+  function appliquerCouleur(couleurBoutique) {
+    var c = /^#[0-9a-f]{6}$/i.test(String(couleurBoutique)) ? couleurBoutique : (/^#[0-9a-f]{6}$/i.test(String(cfg.couleur)) ? cfg.couleur : '#2563eb');
+    document.documentElement.style.setProperty('--brand', c);
+    appliquerTheme();
+    var m = document.querySelector('meta[name="theme-color"]');
+    if (m) m.setAttribute('content', c);
+  }
+
+
+  /** Personnalisation avancée (config.js) → variables CSS. Toute valeur vide ou invalide est ignorée : le style d'origine reste. */
+  function appliquerTheme() {
+    var racine = document.documentElement.style;
+    var poser = function (nom, v) { if (v !== null && v !== undefined && v !== '') racine.setProperty(nom, v); };
+    var couleur = function (v) { v = String(v || '').trim(); return /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(v) ? v : ''; };
+    var nombre = function (v, def, min, max) { v = parseFloat(v); return (v >= min && v <= max) ? v : def; };
+    var entier = function (v, def, min, max) { v = parseInt(v, 10); return (v >= min && v <= max) ? v : def; };
+    var t = cfg.theme || {}, e = cfg.enteteImage || {};
+
+    // Cadre de l'image d'en-tête
+    poser('--hdr-w', entier(e.largeurMax, 1000, 320, 2400) + 'px');
+    poser('--hdr-h', entier(e.hauteur, 250, 60, 800) + 'px');
+    poser('--hdr-h-m', entier(e.hauteurMobile, 150, 60, 800) + 'px');
+    if (/^(center|top|bottom|left|right|[0-9]{1,3}%)( (center|top|bottom|left|right|[0-9]{1,3}%))?$/.test(String(e.positionImage || '').trim()))
+      poser('--hdr-pos', String(e.positionImage).trim());
+    poser('--hdr-veil', nombre(e.voile, 1, 0, 1));
+
+    // Couleurs de l'en-tête
+    poser('--hdr-name-color', couleur(t.couleurNom));
+    poser('--hdr-desc-color', couleur(t.couleurDescription));
+    poser('--hdr-icons', couleur(t.couleurIcones));
+    poser('--hdr-bg', couleur(t.couleurFondEntete));
+    if (t.ombreTexteEntete === false) poser('--hdr-shadow', 'none');
+    if (t.tailleNom) poser('--hdr-name-size', nombre(t.tailleNom, 1, 0.8, 2.4) + 'rem');
+    if (t.tailleDescription) poser('--hdr-desc-size', nombre(t.tailleDescription, 0.8, 0.6, 1.4) + 'rem');
+
+    // Reste du site
+    poser('--ticker-bg', couleur(t.couleurBande));
+    poser('--ticker-text', couleur(t.couleurTexteBande));
+    poser('--deal', couleur(t.couleurPromo));
+    poser('--bg', couleur(t.couleurFond));
+    poser('--card', couleur(t.couleurCartes));
+    poser('--ink', couleur(t.couleurTitres));
+    poser('--wa', couleur(t.couleurWhatsApp));
+    var rayons = { carre: ['2px', '4px', '6px'], doux: ['10px', '16px', '22px'], rond: ['16px', '26px', '34px'] }[String(t.arrondis || '').toLowerCase()];
+    if (rayons) { racine.setProperty('--r-sm', rayons[0]); racine.setProperty('--r-md', rayons[1]); racine.setProperty('--r-lg', rayons[2]); }
+    if (/^[\w\s,'"-]{2,160}$/.test(String(t.police || ''))) poser('--font', String(t.police));
+  }
+
+  function lire(cle) { try { return JSON.parse(localStorage.getItem(cle)); } catch (e) { return null; } }
+  function ecrire(cle, v) { try { localStorage.setItem(cle, JSON.stringify(v)); } catch (e) { /* stockage bloqué : sans gravité */ } }
+  function effacer(cle) { try { localStorage.removeItem(cle); } catch (e) { /* idem */ } }
+
+  window.NB = {
+    cfg: cfg, neon: NEON, api: API, configOk: configOk, lirePublic: lirePublic, cheminImage: cheminImage, icon: icon, el: el, prix: prix, urlImage: urlImage, logoUrl: logoUrl, urlLien: urlLien,
+    logoPlateforme: logoPlateforme, slugValide: slugValide, resoudreVendeur: resoudreVendeur, slug: function () { return SLUG; }, codeLien: CODE_V,
+    compterCommande: compterCommande, activerAuto: activerAuto, feuille: feuille,
+    chiffres: chiffres, nbMots: nbMots, appliquerCouleur: appliquerCouleur, appliquerTheme: appliquerTheme,
+    lire: lire, ecrire: ecrire, effacer: effacer,
+    catalogueComplet: catalogueComplet, oublierCatalogue: oublierCatalogue, miniature: miniature,
+    estAuto: AUTO, CHAMPS_AUTO: CHAMPS_AUTO, STATUTS: STATUTS, attributs: attributs, statut: statut, module: module,
+    $: function (id) { return document.getElementById(id); }
+  };
+})();

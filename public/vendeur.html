@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Espace vendeur</title>
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#0B1F4D">
+
+  <!-- AJOUT : application installable (Chrome : menu ⋮ > « Installer l'application ») -->
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Vendeur">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+
+  <!-- Polices + icônes (mêmes que l'ancien espace vendeur Nya-Market) -->
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+
+  <!-- Tailwind (CDN) + mêmes couleurs que l'ancien espace vendeur -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: { extend: {
+        fontFamily: { sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'] },
+        colors: {
+          brand: { DEFAULT: '#2563EB', hi: '#007BFF', navy: '#0B1F4D' },
+          deal:  { DEFAULT: '#F97316', soft: '#FFEDD5' },
+          ok:    '#10B981'
+        }
+      } }
+    };
+  </script>
+  <link rel="stylesheet" href="vendeur.css?v=2026-11-30">
+  <!-- AJOUT : styles des sections « Bannière promo » et « Réseaux sociaux » (n'altère pas vendeur.css) -->
+  <link rel="stylesheet" href="vendeur-promo.css?v=2026-11-30">
+</head>
+
+<body class="bg-slate-50 text-slate-900 font-sans antialiased">
+
+  <!-- Écran de chargement initial (retiré par vendeur.js) -->
+  <div id="app-loader" class="fixed inset-0 z-[3000] bg-white flex items-center justify-center" role="status" aria-label="Chargement">
+    <div class="spinner"></div>
+  </div>
+
+  <!-- Écran « veuillez patienter » (envoi des photos, enregistrement…) -->
+  <div id="busy" class="busy hidden" role="status" aria-live="polite"><div class="spinner"></div><p id="busy-msg">Veuillez patienter…</p></div>
+
+  <!-- ===== HEADER ===== -->
+  <header class="sticky top-0 z-40 bg-gradient-to-br from-brand-hi via-brand to-brand-navy text-white shadow-lg">
+    <div class="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between">
+      <a href="index.html" class="flex items-center gap-2 font-extrabold tracking-tight min-w-0">
+        <i class="fas fa-store-alt text-orange-300"></i>
+        <span id="brand-name" class="truncate uppercase">Espace vendeur</span>
+        <span class="hidden sm:inline text-xs font-semibold bg-white/15 rounded-full px-2 py-0.5">Espace vendeur</span>
+      </a>
+      <div class="flex items-center gap-2 shrink-0">
+        <a id="lien-admin" href="admin.html" class="hidden w-10 h-10 rounded-full bg-white/15 border border-white/30 items-center justify-center" aria-label="Espace administrateur" title="Espace administrateur"><i class="fas fa-user-shield"></i></a>
+        <button id="btn-messages" type="button" class="hidden relative w-10 h-10 rounded-full bg-white/15 border border-white/30 items-center justify-center active:scale-95" aria-label="Messages">
+          <i class="fas fa-comment-dots"></i><span id="messages-nb" class="pastille hidden">0</span>
+        </button>
+        <button id="btn-cloche" type="button" class="hidden relative w-10 h-10 rounded-full bg-white/15 border border-white/30 items-center justify-center active:scale-95" aria-label="Notifications">
+          <i class="fas fa-bell"></i><span id="cloche-nb" class="pastille hidden">0</span>
+        </button>
+        <button id="btn-logout" type="button" class="hidden items-center gap-2 text-sm font-semibold bg-white/15 border border-white/30 rounded-full px-3 min-h-[40px] active:scale-95 transition" aria-label="Déconnexion">
+          <i class="fas fa-sign-out-alt"></i><span class="hidden sm:inline">Déconnexion</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-3xl mx-auto px-4 pt-5 pb-40">
+
+    <!-- ===== VUE 1 : CONNEXION ===== -->
+    <section id="view-landing" class="hidden">
+      <div class="rounded-3xl overflow-hidden shadow-xl bg-white border border-slate-200">
+        <div class="hero-bg px-6 pt-10 pb-8 text-center text-white">
+          <div class="mx-auto w-16 h-16 rounded-2xl bg-white/15 border border-white/30 flex items-center justify-center text-3xl mb-5">
+            <i class="fas fa-store text-orange-300"></i>
+          </div>
+          <h1 class="text-xl sm:text-2xl font-extrabold leading-snug text-balance">
+            Créez votre boutique en ligne et recevez vos commandes sur <span class="text-orange-300">WhatsApp</span>
+          </h1>
+        </div>
+
+        <div class="px-6 py-7">
+          <button id="btn-google" type="button"
+                  class="w-full min-h-[52px] flex items-center justify-center gap-3 rounded-full bg-white border-2 border-slate-200 font-bold text-slate-800 shadow-sm hover:shadow-md active:scale-[.98] transition">
+            <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
+              <path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z"/>
+              <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/>
+              <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/>
+              <path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"/>
+            </svg>
+            Continuer avec Gmail
+          </button>
+          <p id="login-error" class="form-error hidden mt-4" role="alert"></p>
+
+          <ul class="mt-6 space-y-3 text-sm text-slate-600">
+            <li class="flex gap-3"><i class="fas fa-check-circle text-ok mt-0.5"></i> Connexion avec votre Gmail, sans mot de passe</li>
+            <li class="flex gap-3"><i class="fas fa-check-circle text-ok mt-0.5"></i> Votre boutique a son propre lien à partager</li>
+            <li class="flex gap-3"><i class="fas fa-check-circle text-ok mt-0.5"></i> Essai gratuit : il démarre à votre premier produit</li>
+            <li class="flex gap-3"><i class="fas fa-check-circle text-ok mt-0.5"></i> Vos clients commandent directement sur votre WhatsApp</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== VUE 2 : COMPTE NON AUTORISÉ ===== -->
+    <section id="view-denied" class="hidden">
+      <div class="rounded-3xl bg-white border border-slate-200 shadow-xl p-7 text-center">
+        <div class="mx-auto w-14 h-14 rounded-2xl bg-red-50 text-red-600 flex items-center justify-center text-2xl mb-4"><i class="fas fa-lock"></i></div>
+        <h2 class="text-lg font-extrabold text-brand-navy">Inscriptions fermées</h2>
+        <p class="mt-2 text-sm text-slate-600">Le compte <strong id="denied-email" class="break-all"></strong> n'a pas encore de boutique, et les nouvelles inscriptions sont fermées pour le moment.</p>
+        <p class="mt-2 text-xs text-slate-500">Vous avez déjà une boutique ? Connectez-vous avec le Gmail utilisé pour la créer.</p>
+        <button id="btn-denied-out" type="button" class="btn-main mt-5"><i class="fas fa-user-friends mr-2"></i> Changer de compte</button>
+      </div>
+    </section>
+
+    <!-- ===== VUE 2 bis : INSCRIPTION (compte Google sans boutique) — piloté par vendeur-compte.js ===== -->
+    <section id="view-inscription" class="hidden">
+      <div class="rounded-3xl bg-white border border-slate-200 shadow-xl p-6">
+        <p class="text-xs font-bold text-brand uppercase tracking-wide">Étape 1 sur 2</p>
+        <h2 class="text-xl font-extrabold text-brand-navy mt-1">Créez votre boutique</h2>
+        <p class="text-sm text-slate-600 mt-1">Connecté avec <strong id="insc-email" class="break-all"></strong>. Vous pourrez tout modifier ensuite.</p>
+        <form id="form-inscription" class="space-y-4 mt-5" novalidate>
+          <div>
+            <label class="field-label" for="insc-nom"><i class="fas fa-store"></i> Nom de la boutique</label>
+            <input class="field" id="insc-nom" type="text" maxlength="60" required autocomplete="organization" placeholder="Ex : Chez Awa Mode">
+            <p class="text-xs text-slate-500 mt-1">Votre lien : <strong id="insc-lien" class="break-all text-brand-navy">…/?vendeur=</strong></p>
+          </div>
+          <div>
+            <label class="field-label" for="insc-wa"><i class="fab fa-whatsapp"></i> Numéro WhatsApp (avec l'indicatif)</label>
+            <input class="field" id="insc-wa" type="tel" inputmode="tel" maxlength="30" required placeholder="Ex : 22961000000" autocomplete="tel">
+            <p class="text-xs text-slate-500 mt-1">Vos clients vous enverront leurs commandes sur ce numéro.</p>
+          </div>
+          <div>
+            <label class="field-label" for="insc-ville"><i class="fas fa-map-marker-alt"></i> Ville</label>
+            <input class="field" id="insc-ville" type="text" maxlength="60" list="villes-benin" placeholder="Ex : Cotonou" autocomplete="address-level2">
+          </div>
+          <fieldset>
+            <legend class="field-label"><i class="fas fa-tags"></i> Que vendez-vous ?</legend>
+            <div class="grid grid-cols-2 gap-2">
+              <label class="choix-type"><input type="radio" name="insc-type" value="boutique" checked><span><i class="fas fa-shopping-bag"></i><strong>Des produits</strong><small>Panier et commande WhatsApp</small></span></label>
+              <label class="choix-type"><input type="radio" name="insc-type" value="auto"><span><i class="fas fa-car"></i><strong>Des véhicules</strong><small>Concessionnaire, fiche technique</small></span></label>
+            </div>
+          </fieldset>
+          <p id="insc-error" class="form-error hidden" role="alert"></p>
+          <button id="btn-inscription" type="submit" class="btn-main"><i class="fas fa-rocket mr-2"></i> Créer ma boutique</button>
+          <p class="text-xs text-slate-500 text-center" id="insc-essai">Essai gratuit, sans engagement.</p>
+        </form>
+      </div>
+    </section>
+
+    <!-- ===== VUE 2 ter : VÉRIFICATION D'IDENTITÉ (pièce + selfie) — piloté par vendeur-compte.js ===== -->
+    <section id="view-verification" class="hidden">
+      <div class="rounded-3xl bg-white border border-slate-200 shadow-xl p-6">
+        <p class="text-xs font-bold text-brand uppercase tracking-wide">Étape 2 sur 2</p>
+        <h2 class="text-xl font-extrabold text-brand-navy mt-1">Vérifiez votre identité</h2>
+        <p class="text-sm text-slate-600 mt-1">Pour protéger les clients, chaque vendeur montre une pièce d'identité et un selfie. Ces photos sont privées : seul l'administrateur les voit.</p>
+        <div id="verif-refus" class="hidden mt-4 rounded-2xl bg-red-50 border border-red-200 p-4 text-sm text-red-800"></div>
+
+        <div class="mt-5">
+          <label class="field-label" for="verif-type"><i class="fas fa-id-card"></i> Type de pièce</label>
+          <select class="field" id="verif-type">
+            <option value="CNI">Carte nationale d'identité (CNI)</option>
+            <option value="CIP">Certificat d'identification personnelle (CIP)</option>
+            <option value="Passeport">Passeport</option>
+            <option value="Permis">Permis de conduire</option>
+            <option value="Autre">Autre pièce officielle</option>
+          </select>
+        </div>
+
+        <div class="mt-5">
+          <p class="field-label"><i class="fas fa-id-card"></i> 1. Photo de votre pièce</p>
+          <div id="verif-piece-zone" class="verif-zone"><i class="fas fa-id-card"></i><span>Pièce bien à plat, lisible, sans reflet</span></div>
+          <input id="verif-piece" type="file" accept="image/*" capture="environment" hidden>
+          <button id="btn-verif-piece" type="button" class="action-btn action-btn-ghost w-full mt-2"><i class="fas fa-camera"></i> <span>Photographier ma pièce</span></button>
+        </div>
+
+        <div class="mt-5">
+          <p class="field-label"><i class="fas fa-user"></i> 2. Selfie (photo de votre visage, prise maintenant)</p>
+          <div id="verif-selfie-zone" class="verif-zone verif-selfie">
+            <video id="verif-video" playsinline muted hidden></video>
+            <span class="verif-ovale" id="verif-ovale" hidden></span>
+            <i class="fas fa-user-circle" id="verif-selfie-ico"></i><span id="verif-selfie-txt">Visage bien éclairé, sans lunettes de soleil</span>
+          </div>
+          <div class="grid grid-cols-2 gap-2 mt-2">
+            <button id="btn-camera" type="button" class="action-btn action-btn-ghost"><i class="fas fa-video"></i> <span id="btn-camera-txt">Ouvrir la caméra</span></button>
+            <button id="btn-declencher" type="button" class="action-btn" disabled><i class="fas fa-camera"></i> Prendre la photo</button>
+          </div>
+          <input id="verif-selfie-fichier" type="file" accept="image/*" capture="user" hidden>
+          <p class="text-xs text-slate-500 mt-1">La caméra ne s'ouvre pas ? <button id="btn-selfie-fichier" type="button" class="font-bold text-brand underline">Prendre le selfie avec l'appareil photo</button></p>
+        </div>
+
+        <label class="flex gap-3 items-start mt-5 text-sm text-slate-700">
+          <input id="verif-accord" type="checkbox" class="mt-1 w-5 h-5 shrink-0">
+          <span>J'accepte que ces photos soient vues par l'administrateur de la plateforme pour vérifier mon identité. Elles sont effacées après la vérification.</span>
+        </label>
+        <p id="verif-error" class="form-error hidden mt-3" role="alert"></p>
+        <button id="btn-verif-envoyer" type="button" class="btn-main mt-4"><i class="fas fa-paper-plane mr-2"></i> Envoyer pour vérification</button>
+      </div>
+    </section>
+
+    <!-- ===== VUE 3 : TABLEAU DE BORD ===== -->
+    <section id="view-dashboard" class="hidden">
+
+      <!-- MULTI-VENDEURS : alertes (suspension, vérification, essai terminé…) et carte essai / abonnement — vendeur-compte.js -->
+      <div id="statut-zone" class="space-y-3 mb-4" aria-live="polite"></div>
+      <div id="carte-acces" class="hidden rounded-3xl bg-white border border-slate-200 shadow-md p-5 mb-4">
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <p class="text-xs font-semibold text-slate-500 uppercase tracking-wide" id="acces-libelle">Essai gratuit</p>
+            <p class="text-lg font-extrabold text-brand-navy" id="acces-titre">—</p>
+          </div>
+          <button id="btn-abonnement" type="button" class="prod-act prod-edit shrink-0"><i class="fas fa-crown"></i> <span id="btn-abonnement-txt">S'abonner</span></button>
+        </div>
+        <div class="mt-3 h-2.5 rounded-full bg-slate-100 overflow-hidden" role="progressbar" aria-label="Temps écoulé" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="acces-track">
+          <div id="acces-barre" class="h-full rounded-full acces-vert transition-all duration-500" style="width:0%"></div>
+        </div>
+        <p id="acces-detail" class="mt-1.5 text-xs text-slate-500"></p>
+        <p id="acces-stats" class="mt-2 text-xs text-slate-600"></p>
+      </div>
+
+      <!-- Carte boutique + compteur -->
+      <div class="rounded-3xl bg-white border border-slate-200 shadow-md p-5">
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0 flex items-start gap-3">
+            <img id="shop-logo" class="hidden w-12 h-12 rounded-xl object-cover border border-slate-200 shrink-0" alt="Logo">
+            <div class="min-w-0">
+              <p class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Ma boutique</p>
+              <h2 id="shop-name" class="text-xl font-extrabold text-brand-navy truncate">—</h2>
+              <p id="shop-account-status" class="mt-1"></p>
+              <p class="mt-1 text-sm text-slate-600 flex items-center gap-1 flex-wrap">
+                <i class="fas fa-map-marker-alt text-brand"></i>
+                <span id="shop-location" class="min-w-0 break-words"></span>
+                <button id="btn-edit-loc" type="button" class="text-xs font-bold text-brand underline">Ajouter ma ville</button>
+              </p>
+            </div>
+          </div>
+          <div class="text-right shrink-0">
+            <p class="text-xs font-semibold text-slate-500">Produits</p>
+            <p class="text-2xl font-extrabold"><span id="count-current">0</span> <span class="text-slate-400 text-base font-bold">/ <span id="count-max">16</span> max</span></p>
+          </div>
+        </div>
+        <div class="mt-4 h-2.5 rounded-full bg-slate-100 overflow-hidden" role="progressbar" aria-label="Produits utilisés" aria-valuemin="0" aria-valuemax="16" aria-valuenow="0" id="count-track">
+          <div id="count-bar" class="h-full rounded-full bg-gradient-to-r from-orange-400 to-deal transition-all duration-500" style="width:0%"></div>
+        </div>
+        <p id="count-hint" class="mt-1.5 text-xs text-slate-500"></p>
+
+        <button id="btn-add-product" type="button"
+                class="mt-4 w-full min-h-[52px] rounded-full font-bold text-white bg-gradient-to-br from-orange-400 to-deal shadow-lg shadow-orange-500/30 active:scale-[.98] transition disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none">
+          <i class="fas fa-plus mr-2"></i><span id="btn-add-label">Ajouter un produit</span>
+        </button>
+
+        <!-- Voir ma boutique + partage -->
+        <a id="btn-view-shop" href="index.html" target="_blank" rel="noopener"
+           class="flex mt-3 w-full min-h-[52px] items-center justify-center rounded-full font-bold text-white bg-brand-navy shadow-lg shadow-slate-900/20 active:scale-[.98] transition">
+          <i class="fas fa-store mr-2"></i> Voir ma boutique
+        </a>
+        <div id="shop-share" class="mt-3">
+          <label class="field-label" for="shop-link-input"><i class="fas fa-link"></i> Lien de ma boutique à partager</label>
+          <input id="shop-link-input" class="field text-sm" type="text" readonly onfocus="this.select()">
+          <div class="grid grid-cols-2 gap-2 mt-2">
+            <button id="btn-copy-link" type="button" class="action-btn action-btn-ghost"><i class="fas fa-copy"></i> <span id="btn-copy-label">Copier le lien</span></button>
+            <button id="btn-share-link" type="button" class="action-btn"><i class="fas fa-share-alt"></i> Partager</button>
+          </div>
+          <button id="btn-changer-lien" type="button" class="mt-2 text-xs font-bold text-brand underline"><i class="fas fa-pen"></i> Personnaliser mon lien</button>
+        </div>
+      </div>
+
+      <!-- Liste des produits -->
+      <h3 class="mt-7 mb-3 font-extrabold text-brand-navy flex items-center gap-2">
+        <i class="fas fa-box-open text-deal"></i> Mes produits
+      </h3>
+      <!-- OPTIMISATION : visible seulement s'il reste des produits sans miniatures (et si SQL/6-performance.sql est exécuté) -->
+      <div id="mini-box" class="hidden mb-3 rounded-2xl border border-blue-200 bg-blue-50 p-4">
+        <p class="text-sm text-slate-700"><i class="fas fa-bolt text-brand mr-1"></i>
+          <strong id="mini-count">0 produit</strong> sans miniatures : votre site télécharge leurs grandes photos dans la grille.
+          Créez les miniatures pour un affichage jusqu'à 5 fois plus léger (vos photos d'origine ne sont pas modifiées).</p>
+        <button id="btn-mini" type="button" class="action-btn mt-3 w-full"><i class="fas fa-magic"></i> Générer les miniatures</button>
+      </div>
+      <div id="products-list" class="space-y-3" aria-live="polite"></div>
+
+      <!-- Bande défilante -->
+      <div class="mt-7 mb-3 flex items-center justify-between gap-2">
+        <h3 class="font-extrabold text-brand-navy flex items-center gap-2"><i class="fas fa-bullhorn text-deal"></i> Bande défilante <span id="ann-count" class="text-xs font-bold text-slate-400"></span></h3>
+        <button id="btn-add-ann" type="button" class="prod-act prod-edit disabled:opacity-50"><i class="fas fa-plus"></i> Ajouter</button>
+      </div>
+      <p class="text-xs text-slate-500 -mt-1 mb-3">Messages qui défilent tout en haut de votre site (10 maximum).</p>
+      <div id="ann-list" class="space-y-2" aria-live="polite"></div>
+
+      <!-- ═════ AJOUT : EN-TÊTE DE LA BOUTIQUE (image de fond + petite description) — piloté par vendeur-header.js ═════ -->
+      <h3 class="mt-7 mb-3 font-extrabold text-brand-navy flex items-center gap-2"><i class="fas fa-panorama text-deal"></i> En-tête de la boutique</h3>
+      <div id="header-card" class="rounded-2xl bg-white border border-slate-200 shadow-sm p-4 text-sm">
+        <p id="header-setup" class="form-error hidden"></p>
+        <p class="text-xs text-slate-500 mb-3">Image de fond de l'en-tête de votre site : elle se place derrière le logo, le nom et les boutons, et est affichée dans un cadre de <strong>taille fixe</strong> (1000 × 250 px au maximum, plus petit sur téléphone), jamais plus grand. Sans image, l'en-tête reste simple et bleu.</p>
+
+        <div id="h-zone" class="h-zone" aria-live="polite"><i class="fas fa-image"></i></div>
+        <input id="h-file" type="file" accept="image/*" hidden>
+        <div class="flex flex-wrap gap-2 mt-3">
+          <button id="h-choose" type="button" class="prod-act prod-edit"><i class="fas fa-camera"></i> Choisir une image</button>
+          <button id="h-remove" type="button" class="prod-act prod-del" hidden><i class="fas fa-trash"></i> Retirer</button>
+        </div>
+        <p id="h-info" class="text-xs text-slate-500 mt-2">Pas d'image pour le moment.</p>
+
+        <div class="mt-3 rounded-xl bg-blue-50 border border-blue-200 p-3 text-xs text-blue-900 leading-relaxed">
+          <p class="font-bold mb-1"><i class="fas fa-ruler-combined mr-1"></i> Dimensions à envoyer</p>
+          <p><strong>1600 × 400 pixels</strong> (format 4:1, très allongé), JPEG, PNG ou WebP. Votre image est allégée automatiquement.</p>
+          <p class="mt-1"><strong>Zone sûre :</strong> placez ce qui est important (visage, produit, texte) dans les <strong>1000 px du centre</strong> (sur les 1600). Sur téléphone et tablette, les côtés de l'image sont coupés ; sur ordinateur, l'image est affichée en entier.</p>
+          <p class="mt-1">Choisissez une image assez sombre ou peu chargée : le nom et les boutons restent lisibles. Pas de texte écrit dans l'image près des bords.</p>
+        </div>
+
+        <label class="field-label mt-4" for="h-desc"><i class="fas fa-align-left"></i> Petite description (sous le nom de la boutique)</label>
+        <input class="field" id="h-desc" type="text" maxlength="90" autocomplete="off" placeholder="Ex : Mode & accessoires — livraison rapide à Cotonou">
+        <p class="text-xs text-slate-400 mt-1 text-right"><span id="h-count">0</span> / 90</p>
+
+        <p id="header-error" class="form-error hidden mt-3" role="alert"></p>
+        <button id="btn-header-save" type="button" class="btn-main mt-3"><i class="fas fa-check mr-2"></i> Enregistrer l'en-tête</button>
+      </div>
+
+      <!-- ═════ AJOUT : BANNIÈRE PROMO (carrousel de 3 diapositives) — piloté par vendeur-promo.js ═════ -->
+      <h3 class="mt-7 mb-3 font-extrabold text-brand-navy flex items-center gap-2"><i class="fas fa-images text-deal"></i> Bannière promo</h3>
+      <div id="promo-card" class="rounded-2xl bg-white border border-slate-200 shadow-sm p-4 text-sm">
+        <p id="promo-setup" class="form-error promo-setup hidden"></p>
+
+        <label class="nb-switch-row" for="promo-actif">
+          <span class="font-bold text-slate-800"><i class="fas fa-power-off text-deal mr-1"></i> Afficher la bannière sur mon site</span>
+          <input id="promo-actif" type="checkbox" class="nb-switch">
+        </label>
+        <p class="text-xs text-slate-500 mt-2">Carrousel de 3 diapositives juste sous l'en-tête de votre site : une image d'un côté, un titre et un texte de l'autre. Il défile tout seul, en boucle.</p>
+
+        <div id="promo-slides" class="mt-4 space-y-3"></div>
+
+        <p id="promo-error" class="form-error hidden mt-3" role="alert"></p>
+        <button id="btn-promo-save" type="button" class="btn-main mt-4"><i class="fas fa-check mr-2"></i> Enregistrer la bannière</button>
+      </div>
+
+      <!-- ═════ AJOUT : RÉSEAUX SOCIAUX (icônes en haut à droite du site) ═════ -->
+      <h3 class="mt-7 mb-3 font-extrabold text-brand-navy flex items-center gap-2"><i class="fas fa-share-alt text-deal"></i> Réseaux sociaux</h3>
+      <div id="social-card" class="rounded-2xl bg-white border border-slate-200 shadow-sm p-4 text-sm">
+        <p id="social-setup" class="form-error promo-setup hidden"></p>
+        <p class="text-xs text-slate-500 mb-3">Vos clients voient les icônes TikTok et Facebook en haut à droite de votre site. Laissez un champ vide pour masquer l'icône correspondante.</p>
+        <div class="space-y-4">
+          <div>
+            <label class="field-label" for="s-tiktok"><svg class="inline-block -mt-0.5 mr-1 text-brand" width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/></svg> Votre profil TikTok</label>
+            <input class="field" id="s-tiktok" type="text" inputmode="url" maxlength="300" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="@monpseudo  ou  https://www.tiktok.com/@monpseudo">
+          </div>
+          <div>
+            <label class="field-label" for="s-facebook"><i class="fab fa-facebook"></i> Votre page Facebook</label>
+            <input class="field" id="s-facebook" type="text" inputmode="url" maxlength="300" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="nom-de-ma-page  ou  https://www.facebook.com/nom-de-ma-page">
+          </div>
+        </div>
+        <p id="social-error" class="form-error hidden mt-3" role="alert"></p>
+        <button id="btn-social-save" type="button" class="btn-main mt-4"><i class="fas fa-check mr-2"></i> Enregistrer les liens</button>
+      </div>
+
+      <!-- Informations de la boutique -->
+      <h3 class="mt-7 mb-3 font-extrabold text-brand-navy flex items-center gap-2"><i class="fas fa-info-circle text-deal"></i> Informations de la boutique</h3>
+      <div class="rounded-2xl bg-white border border-slate-200 shadow-sm p-4 text-sm">
+        <dl class="space-y-2">
+          <div class="flex gap-2"><dt class="w-28 shrink-0 font-bold text-slate-500">Propriétaire</dt><dd id="i-prop" class="min-w-0 break-words"></dd></div>
+          <div class="flex gap-2"><dt class="w-28 shrink-0 font-bold text-slate-500">WhatsApp</dt><dd id="i-wa" class="min-w-0 break-words"></dd></div>
+          <div class="flex gap-2"><dt class="w-28 shrink-0 font-bold text-slate-500">Description</dt><dd id="i-desc" class="min-w-0 break-words whitespace-pre-line"></dd></div>
+        </dl>
+        <div class="grid sm:grid-cols-2 gap-2 mt-4">
+          <button id="btn-edit-shop" type="button" class="action-btn"><i class="fas fa-pen"></i> Modifier les informations</button>
+          <button id="btn-apparence" type="button" class="action-btn action-btn-ghost"><i class="fas fa-palette"></i> Logo, couleur et type</button>
+        </div>
+      </div>
+
+      <!-- ═════ CONCESSIONNAIRE : horaires, commerciaux, reprise, crédit (affiché seulement pour les véhicules) ═════ -->
+      <div id="carte-auto-bloc" class="hidden">
+        <h3 class="mt-7 mb-3 font-extrabold text-brand-navy flex items-center gap-2"><i class="fas fa-car text-deal"></i> Réglages concessionnaire</h3>
+        <div class="rounded-2xl bg-white border border-slate-200 shadow-sm p-4 text-sm space-y-4">
+          <div>
+            <label class="field-label" for="ao-horaires"><i class="fas fa-clock"></i> Horaires</label>
+            <input class="field" id="ao-horaires" type="text" maxlength="80" placeholder="Ex : Lundi – Samedi : 8 h – 19 h">
+          </div>
+          <div>
+            <p class="field-label"><i class="fas fa-user-tie"></i> Commerciaux (3 au maximum, sinon votre numéro WhatsApp)</p>
+            <div class="space-y-2" id="ao-commerciaux"></div>
+          </div>
+          <label class="flex items-center gap-2"><input id="ao-reprise" type="checkbox" class="w-5 h-5"> Proposer la reprise du véhicule du client</label>
+          <div class="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-3">
+            <label class="flex items-center gap-2 font-bold"><input id="ao-credit" type="checkbox" class="w-5 h-5"> Simulateur de paiement en plusieurs fois</label>
+            <div class="grid grid-cols-2 gap-2">
+              <div><label class="field-label" for="ao-taux">Taux annuel (%)</label><input class="field" id="ao-taux" type="number" min="0" max="60" step="0.1" inputmode="decimal"></div>
+              <div><label class="field-label" for="ao-apport">Apport minimum (%)</label><input class="field" id="ao-apport" type="number" min="0" max="90" step="1" inputmode="numeric"></div>
+            </div>
+            <div><label class="field-label" for="ao-durees">Durées proposées (mois, séparées par des virgules)</label><input class="field" id="ao-durees" type="text" maxlength="40" placeholder="6, 12, 24, 36"></div>
+          </div>
+          <div><label class="field-label" for="ao-vendu">Un véhicule vendu reste visible (jours)</label><input class="field" id="ao-vendu" type="number" min="0" max="60" step="1" inputmode="numeric"></div>
+          <p id="ao-error" class="form-error hidden" role="alert"></p>
+          <button id="btn-ao-save" type="button" class="btn-main"><i class="fas fa-check mr-2"></i> Enregistrer les réglages</button>
+        </div>
+      </div>
+
+      <!-- Information publication -->
+      <div class="mt-7 rounded-2xl bg-blue-50 border border-blue-200 border-l-4 border-l-brand p-4 text-sm text-blue-900 leading-relaxed">
+        <p class="font-bold mb-1"><i class="fas fa-bolt mr-1"></i> Vos modifications</p>
+        <p>Elles sont enregistrées tout de suite. Vos visiteurs les voient après <strong id="cache-min">5</strong> minutes environ (immédiatement sur votre téléphone).</p>
+      </div>
+    </section>
+  </main>
+
+  <!-- ===== BARRE FIXE : Notifiez-nous / Contactez-nous ===== -->
+  <nav id="bottom-bar" class="hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-slate-200 shadow-[0_-8px_24px_rgba(15,23,42,.08)]"
+       style="padding-bottom: env(safe-area-inset-bottom, 0px)" aria-label="Contact">
+    <div class="max-w-3xl mx-auto px-4 py-3 grid grid-cols-2 gap-3">
+      <button id="btn-bas-messages" type="button"
+         class="min-h-[50px] flex items-center justify-center gap-2 rounded-full font-bold text-white bg-gradient-to-br from-orange-400 to-deal shadow-md shadow-orange-500/30 active:scale-95 transition">
+        <i class="fas fa-comment-dots"></i> Écrire à l'admin
+      </button>
+      <a id="btn-contact" href="#" target="_blank" rel="noopener"
+         class="min-h-[50px] flex items-center justify-center gap-2 rounded-full font-bold text-white bg-[#25D366] shadow-md shadow-green-500/30 active:scale-95 transition">
+        <i class="fab fa-whatsapp text-lg"></i> Support
+      </a>
+    </div>
+  </nav>
+
+  <!-- ===== MODALE : VILLE / LOCALISATION ===== -->
+  <div id="modal-loc" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="loc-title">
+    <div class="modal-panel">
+      <button id="btn-loc-close" type="button" class="absolute top-3 right-3 w-10 h-10 rounded-full bg-slate-100 text-slate-600 active:scale-90" aria-label="Fermer"><i class="fas fa-times"></i></button>
+      <h2 id="loc-title" class="text-lg font-extrabold text-brand-navy text-center pr-6">Où se trouve votre boutique ?</h2>
+      <p class="text-center text-sm text-slate-500 mt-1 mb-4">Ces informations s'affichent en bas de votre site.</p>
+      <form id="form-loc" class="space-y-4" novalidate>
+        <div>
+          <label class="field-label" for="l-ville"><i class="fas fa-map-marker-alt"></i> Ville</label>
+          <input class="field" id="l-ville" type="text" maxlength="60" list="villes-benin" placeholder="Ex : Cotonou" autocomplete="address-level2">
+        </div>
+        <div>
+          <label class="field-label" for="l-loc"><i class="fas fa-location-dot"></i> Localisation / quartier</label>
+          <input class="field" id="l-loc" type="text" maxlength="200" placeholder="Ex : Quartier Ganhi, près du marché Dantokpa" autocomplete="off">
+        </div>
+        <datalist id="villes-benin">
+          <option value="Cotonou"><option value="Porto-Novo"><option value="Abomey-Calavi"><option value="Parakou">
+          <option value="Djougou"><option value="Bohicon"><option value="Natitingou"><option value="Ouidah">
+          <option value="Lokossa"><option value="Abomey"><option value="Kandi"><option value="Sèmè-Podji">
+          <option value="Savalou"><option value="Dassa-Zoumè"><option value="Malanville"><option value="Pobè">
+          <option value="Allada"><option value="Comè"><option value="Aplahoué"><option value="Nikki">
+        </datalist>
+        <p id="loc-error" class="form-error hidden"></p>
+        <button id="btn-loc-submit" type="submit" class="btn-main"><i class="fas fa-check mr-2"></i> Enregistrer</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===== MODALE : INFORMATIONS DE LA BOUTIQUE ===== -->
+  <div id="modal-shop" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="shop-title">
+    <div class="modal-panel">
+      <button id="btn-shop-close" type="button" class="absolute top-3 right-3 w-10 h-10 rounded-full bg-slate-100 text-slate-600 active:scale-90" aria-label="Fermer"><i class="fas fa-times"></i></button>
+      <h2 id="shop-title" class="text-lg font-extrabold text-brand-navy text-center pr-6">Informations de la boutique</h2>
+      <form id="form-shop" class="space-y-4 mt-4" novalidate>
+        <div>
+          <label class="field-label" for="b-nom"><i class="fas fa-store"></i> Nom de la boutique</label>
+          <input class="field" id="b-nom" type="text" maxlength="60" required autocomplete="organization">
+        </div>
+        <div>
+          <label class="field-label" for="b-prop"><i class="fas fa-user"></i> Nom du propriétaire</label>
+          <input class="field" id="b-prop" type="text" maxlength="80" autocomplete="name">
+        </div>
+        <div>
+          <label class="field-label" for="b-wa"><i class="fab fa-whatsapp"></i> Numéro WhatsApp (avec l'indicatif)</label>
+          <input class="field" id="b-wa" type="tel" inputmode="tel" maxlength="30" required placeholder="Ex : 22961000000" autocomplete="tel">
+          <p class="text-xs text-slate-500 mt-1">C'est sur ce numéro que vos clients envoient leurs commandes.</p>
+        </div>
+        <div>
+          <label class="field-label" for="b-desc"><i class="fas fa-align-left"></i> Description de la boutique</label>
+          <textarea class="field" id="b-desc" rows="4" maxlength="500" placeholder="Que vendez-vous ? Pourquoi vous faire confiance ?"></textarea>
+        </div>
+        <p id="shop-error" class="form-error hidden"></p>
+        <button id="btn-shop-submit" type="submit" class="btn-main"><i class="fas fa-check mr-2"></i> Enregistrer</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===== MODALE : AJOUT / MODIFICATION DE PRODUIT ===== -->
+  <div id="modal-product" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="product-title">
+    <div class="modal-panel">
+      <button id="btn-product-close" type="button" class="absolute top-3 right-3 w-10 h-10 rounded-full bg-slate-100 text-slate-600 active:scale-90" aria-label="Fermer">
+        <i class="fas fa-times"></i>
+      </button>
+      <h2 id="product-title" class="text-lg font-extrabold text-brand-navy text-center pr-6">Ajouter un produit</h2>
+
+      <form id="form-product" class="space-y-4 mt-4" novalidate>
+        <div>
+          <p class="field-label"><i class="fas fa-camera"></i> Photos <span id="photo-count" class="font-normal text-slate-400">(0/4)</span></p>
+          <div id="photo-grid" class="grid grid-cols-4 gap-2"></div>
+          <input id="f-photos" type="file" accept="image/*" multiple class="hidden">
+          <p id="photo-info" class="text-xs text-slate-500 mt-1">1 à 4 photos. La 1re est l'image principale. Elles sont automatiquement allégées (WebP, ≈ 130 Ko) sans perte visible.</p>
+        </div>
+        <div>
+          <label class="field-label" for="f-nom">Nom du produit</label>
+          <input class="field" id="f-nom" type="text" maxlength="120" required placeholder="Ex : Lunettes anti-lumière bleue">
+        </div>
+        <div>
+          <label class="field-label" for="f-prix">Prix (<span class="devise">FCFA</span>)</label>
+          <input class="field" id="f-prix" type="number" inputmode="numeric" min="1" max="100000000" step="1" required placeholder="Ex : 8000">
+        </div>
+
+        <!-- Promotion -->
+        <div class="rounded-2xl border-2 border-dashed border-deal/60 bg-deal-soft/40 p-3">
+          <label class="flex items-center gap-3 cursor-pointer">
+            <input id="f-promo-on" type="checkbox" class="w-5 h-5 accent-orange-500 shrink-0">
+            <span class="font-bold text-sm text-slate-800"><i class="fas fa-fire text-deal mr-1"></i> Mettre ce produit en promotion</span>
+          </label>
+          <div id="promo-box" class="hidden mt-3">
+            <label class="field-label" for="f-promo">Prix promotionnel (<span class="devise">FCFA</span>)</label>
+            <input class="field" id="f-promo" type="number" inputmode="numeric" min="1" max="100000000" step="1" placeholder="Ex : 5000">
+            <p id="promo-preview" class="mt-2 text-sm font-bold text-slate-700"></p>
+            <p class="text-xs text-slate-500 mt-1">Le prix ci-dessus s'affichera barré, avec le pourcentage de réduction. Le prix promotionnel doit être inférieur.</p>
+          </div>
+        </div>
+
+        <div>
+          <label class="field-label" for="f-desc">Description</label>
+          <textarea class="field" id="f-desc" rows="3" maxlength="600" placeholder="Décrivez votre produit en quelques lignes"></textarea>
+        </div>
+        <div>
+          <label class="field-label" for="f-carac">Caractéristiques <span class="font-normal text-slate-400">(une par ligne, 15 maximum)</span></label>
+          <textarea class="field" id="f-carac" rows="3" placeholder="Ex :&#10;Monture légère&#10;Garantie 1 mois"></textarea>
+        </div>
+        <div>
+          <label class="field-label" for="f-plus">Plus d'informations <span id="plus-count" class="font-normal text-slate-400">0 / 60 mots</span></label>
+          <textarea class="field" id="f-plus" rows="3" placeholder="Message pour convaincre vos clients (60 mots maximum) : garantie, livraison, pourquoi ce produit…"></textarea>
+        </div>
+        <div class="grid grid-cols-2 gap-3 items-end">
+          <div>
+            <label class="field-label" for="f-ordre">Position <span class="font-normal text-slate-400">(facultatif)</span></label>
+            <input class="field" id="f-ordre" type="number" inputmode="numeric" step="1" value="0">
+          </div>
+          <label class="flex items-center gap-2 min-h-[48px] text-sm font-bold text-slate-700 cursor-pointer"><input id="f-visible" type="checkbox" class="w-5 h-5 accent-brand" checked> Visible sur le site</label>
+        </div>
+        <p class="text-xs text-slate-500 -mt-2">« Position » ne sert que si le mélange aléatoire est désactivé : 0 = en premier.</p>
+
+        <p id="product-error" class="form-error hidden"></p>
+        <button id="btn-product-submit" type="submit" class="btn-main">
+          <i class="fas fa-check mr-2"></i> <span id="btn-product-label">Enregistrer</span>
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===== MODALE : MESSAGE DE LA BANDE DÉFILANTE ===== -->
+  <div id="modal-ann" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="ann-title">
+    <div class="modal-panel">
+      <button id="btn-ann-close" type="button" class="absolute top-3 right-3 w-10 h-10 rounded-full bg-slate-100 text-slate-600 active:scale-90" aria-label="Fermer"><i class="fas fa-times"></i></button>
+      <h2 id="ann-title" class="text-lg font-extrabold text-brand-navy text-center pr-6">Message de la bande</h2>
+      <form id="form-ann" class="space-y-4 mt-4" novalidate>
+        <div>
+          <label class="field-label" for="a-msg">Message <span id="a-count" class="font-normal text-slate-400">0 / 160</span></label>
+          <input class="field" id="a-msg" type="text" maxlength="160" placeholder="Ex : 🔥 Livraison gratuite ce week-end">
+        </div>
+        <div>
+          <label class="field-label" for="a-lien">Lien <span class="font-normal text-slate-400">(facultatif)</span></label>
+          <input class="field" id="a-lien" type="text" maxlength="500" placeholder="https://wa.me/22961000000">
+          <p class="text-xs text-slate-500 mt-1">Si vous mettez un lien, le message devient cliquable. Il doit commencer par https://</p>
+        </div>
+        <label class="flex items-center gap-2 text-sm font-bold text-slate-700 cursor-pointer"><input id="a-visible" type="checkbox" class="w-5 h-5 accent-brand" checked> Affiché sur le site</label>
+        <p id="ann-error" class="form-error hidden"></p>
+        <button id="btn-ann-submit" type="submit" class="btn-main"><i class="fas fa-check mr-2"></i> Enregistrer</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===== MODALE : NOTIFICATIONS (cloche) ===== -->
+  <div id="modal-notifs" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="notifs-title">
+    <div class="modal-panel">
+      <button type="button" data-fermer="modal-notifs" class="absolute top-3 right-3 w-10 h-10 rounded-full bg-slate-100 text-slate-600 active:scale-90" aria-label="Fermer"><i class="fas fa-times"></i></button>
+      <h2 id="notifs-title" class="text-lg font-extrabold text-brand-navy pr-10"><i class="fas fa-bell text-deal mr-1"></i> Notifications</h2>
+      <button id="btn-notif-autoriser" type="button" class="hidden action-btn action-btn-ghost w-full mt-3"><i class="fas fa-mobile-alt"></i> Recevoir aussi les alertes sur ce téléphone</button>
+      <div id="notifs-liste" class="mt-4 space-y-2"></div>
+    </div>
+  </div>
+
+  <!-- ===== MODALE : MESSAGES (conversation avec l'administrateur) ===== -->
+  <div id="modal-messages" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="messages-title">
+    <div class="modal-panel">
+      <button type="button" data-fermer="modal-messages" class="absolute top-3 right-3 w-10 h-10 rounded-full bg-slate-100 text-slate-600 active:scale-90" aria-label="Fermer"><i class="fas fa-times"></i></button>
+      <h2 id="messages-title" class="text-lg font-extrabold text-brand-navy pr-10"><i class="fas fa-comment-dots text-deal mr-1"></i> Messages avec l'administrateur</h2>
+      <div id="messages-liste" class="fil mt-4" aria-live="polite"></div>
+      <form id="form-message" class="mt-3" novalidate>
+        <label class="field-label" for="message-texte">Votre message</label>
+        <textarea class="field" id="message-texte" rows="3" maxlength="1000" placeholder="Écrivez votre question ou votre réponse…"></textarea>
+        <p id="message-error" class="form-error hidden mt-2" role="alert"></p>
+        <button id="btn-message-envoyer" type="submit" class="btn-main mt-3"><i class="fas fa-paper-plane mr-2"></i> Envoyer</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===== MODALE : ABONNEMENT (formules + paiement Mobile Money en 3 étapes) ===== -->
+  <div id="modal-abo" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="abo-title">
+    <div class="modal-panel">
+      <button type="button" data-fermer="modal-abo" class="absolute top-3 right-3 w-10 h-10 rounded-full bg-slate-100 text-slate-600 active:scale-90" aria-label="Fermer"><i class="fas fa-times"></i></button>
+      <h2 id="abo-title" class="text-lg font-extrabold text-brand-navy pr-10"><i class="fas fa-crown text-deal mr-1"></i> Passer à l'abonnement</h2>
+      <p id="abo-accroche" class="text-sm text-slate-600 mt-1"></p>
+      <div id="abo-attente" class="hidden mt-4 rounded-2xl bg-amber-50 border border-amber-200 p-4 text-sm text-amber-900"></div>
+      <div id="abo-etapes">
+        <p class="abo-etape mt-5"><span>1</span> Choisissez votre formule</p>
+        <div id="abo-formules" class="grid gap-2 mt-2"></div>
+        <p class="abo-etape mt-5"><span>2</span> Payez par Mobile Money</p>
+        <div id="abo-paiement" class="mt-2 rounded-2xl bg-slate-50 border border-slate-200 p-4 text-sm"></div>
+        <p class="abo-etape mt-5"><span>3</span> Indiquez la référence de votre paiement</p>
+        <form id="form-abo" class="space-y-3 mt-2" novalidate>
+          <div class="grid grid-cols-2 gap-2">
+            <div><label class="field-label" for="abo-operateur">Opérateur</label>
+              <select class="field" id="abo-operateur"><option>MTN MoMo</option><option>Moov Money</option><option>Celtiis Cash</option><option>Autre</option></select></div>
+            <div><label class="field-label" for="abo-tel">Numéro qui a payé</label><input class="field" id="abo-tel" type="tel" inputmode="tel" maxlength="20" placeholder="22961000000"></div>
+          </div>
+          <div><label class="field-label" for="abo-ref">Référence de la transaction (dans le SMS de confirmation)</label><input class="field" id="abo-ref" type="text" maxlength="60" autocomplete="off" placeholder="Ex : 2611301234567"></div>
+          <p id="abo-error" class="form-error hidden" role="alert"></p>
+          <button id="btn-abo-envoyer" type="submit" class="btn-main"><i class="fas fa-check mr-2"></i> J'ai payé : envoyer ma demande</button>
+          <p class="text-xs text-slate-500 text-center">L'administrateur vérifie votre paiement, puis votre boutique est activée. Vous recevez une notification.</p>
+        </form>
+      </div>
+      <div id="abo-historique" class="mt-5"></div>
+    </div>
+  </div>
+
+  <!-- ===== MODALE : LIEN DE LA BOUTIQUE ===== -->
+  <div id="modal-lien" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="lien-title">
+    <div class="modal-panel">
+      <button type="button" data-fermer="modal-lien" class="absolute top-3 right-3 w-10 h-10 rounded-full bg-slate-100 text-slate-600 active:scale-90" aria-label="Fermer"><i class="fas fa-times"></i></button>
+      <h2 id="lien-title" class="text-lg font-extrabold text-brand-navy pr-10">Personnaliser mon lien</h2>
+      <form id="form-lien" class="space-y-3 mt-4" novalidate>
+        <label class="field-label" for="lien-slug">Fin de votre lien</label>
+        <div class="flex items-center gap-1"><span class="text-xs text-slate-500 shrink-0" id="lien-prefixe">…/?vendeur=</span><input class="field" id="lien-slug" type="text" maxlength="40" autocapitalize="off" autocomplete="off" spellcheck="false"></div>
+        <p class="text-xs text-slate-500">3 à 40 caractères : lettres minuscules, chiffres et tirets. ⚠️ L'ancien lien ne fonctionnera plus : pensez à partager le nouveau.</p>
+        <p id="lien-error" class="form-error hidden" role="alert"></p>
+        <button id="btn-lien-save" type="submit" class="btn-main"><i class="fas fa-check mr-2"></i> Enregistrer le lien</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===== MODALE : LOGO, COULEUR ET TYPE DE BOUTIQUE ===== -->
+  <div id="modal-apparence" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="apparence-title">
+    <div class="modal-panel">
+      <button type="button" data-fermer="modal-apparence" class="absolute top-3 right-3 w-10 h-10 rounded-full bg-slate-100 text-slate-600 active:scale-90" aria-label="Fermer"><i class="fas fa-times"></i></button>
+      <h2 id="apparence-title" class="text-lg font-extrabold text-brand-navy pr-10">Logo, couleur et type</h2>
+      <div class="mt-4 flex items-center gap-3">
+        <div id="app-logo" class="w-16 h-16 rounded-2xl bg-slate-100 border border-slate-200 overflow-hidden flex items-center justify-center text-slate-400 shrink-0"><i class="fas fa-image"></i></div>
+        <div class="flex flex-wrap gap-2">
+          <button id="btn-logo-choisir" type="button" class="prod-act prod-edit"><i class="fas fa-camera"></i> Choisir un logo</button>
+          <button id="btn-logo-retirer" type="button" class="prod-act prod-del hidden"><i class="fas fa-trash"></i> Retirer</button>
+        </div>
+        <input id="app-logo-fichier" type="file" accept="image/*" hidden>
+      </div>
+      <p class="text-xs text-slate-500 mt-1">Image carrée de préférence ; elle est réduite automatiquement.</p>
+      <label class="field-label mt-4" for="app-couleur"><i class="fas fa-palette"></i> Couleur principale de votre boutique</label>
+      <div class="flex items-center gap-3"><input id="app-couleur" type="color" class="w-14 h-11 rounded-lg border border-slate-200"><span id="app-couleur-txt" class="text-sm font-mono text-slate-600"></span></div>
+      <fieldset class="mt-4">
+        <legend class="field-label"><i class="fas fa-tags"></i> Type de boutique</legend>
+        <div class="grid grid-cols-2 gap-2">
+          <label class="choix-type"><input type="radio" name="app-type" value="boutique"><span><i class="fas fa-shopping-bag"></i><strong>Produits</strong><small>Panier</small></span></label>
+          <label class="choix-type"><input type="radio" name="app-type" value="auto"><span><i class="fas fa-car"></i><strong>Véhicules</strong><small>Concessionnaire</small></span></label>
+        </div>
+      </fieldset>
+      <p id="apparence-error" class="form-error hidden mt-3" role="alert"></p>
+      <button id="btn-apparence-save" type="button" class="btn-main mt-4"><i class="fas fa-check mr-2"></i> Enregistrer</button>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+  <!-- OPTIMISATION : ?v=… = numéro de version (voir l'explication dans index.html). Changez-le ici ET dans index.html
+       à chaque modification d'un fichier .js ou .css. config.js n'en a pas besoin (jamais gardé en cache). -->
+  <script src="config.js"></script>
+  <script src="shared.js?v=2026-11-30"></script>
+  <script src="protection.js?v=2026-11-30"></script>
+  <script src="vendeur.js?v=2026-11-30"></script>
+  <script src="vendeur-compte.js?v=2026-11-30"></script>
+  <script src="vendeur-promo.js?v=2026-11-30"></script>
+  <script src="vendeur-header.js?v=2026-11-30"></script>
+  <script src="pwa.js?v=2026-11-30"></script>
+</body>
+</html>

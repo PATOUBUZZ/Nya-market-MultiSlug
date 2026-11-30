@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Administration</title>
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#0B1F4D">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = { theme: { extend: {
+      fontFamily: { sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'] },
+      colors: { brand: { DEFAULT: '#2563EB', hi: '#007BFF', navy: '#0B1F4D' }, deal: { DEFAULT: '#F97316', soft: '#FFEDD5' }, ok: '#10B981' }
+    } } };
+  </script>
+  <link rel="stylesheet" href="vendeur.css?v=2026-11-30">
+  <link rel="stylesheet" href="admin.css?v=2026-11-30">
+</head>
+<body class="bg-slate-50 text-slate-900 font-sans antialiased">
+
+  <div id="app-loader" class="fixed inset-0 z-[3000] bg-white flex items-center justify-center" role="status" aria-label="Chargement"><div class="spinner"></div></div>
+  <div id="busy" class="busy hidden" role="status" aria-live="polite"><div class="spinner"></div><p id="busy-msg">Veuillez patienter…</p></div>
+
+  <header class="sticky top-0 z-40 bg-brand-navy text-white shadow-lg">
+    <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+      <a href="index.html" class="flex items-center gap-2 font-extrabold min-w-0">
+        <i class="fas fa-user-shield text-orange-300"></i>
+        <span id="plateforme-nom" class="truncate">Nya Market</span>
+        <span class="text-xs font-semibold bg-white/15 rounded-full px-2 py-0.5">Admin</span>
+      </a>
+      <div class="flex items-center gap-2">
+        <a href="vendeur.html" class="hidden sm:inline-flex items-center gap-2 text-sm font-semibold bg-white/10 border border-white/20 rounded-full px-3 min-h-[40px]"><i class="fas fa-store"></i> Espace vendeur</a>
+        <button id="btn-logout" type="button" class="hidden items-center gap-2 text-sm font-semibold bg-white/15 border border-white/30 rounded-full px-3 min-h-[40px]" aria-label="Déconnexion"><i class="fas fa-sign-out-alt"></i><span class="hidden sm:inline">Déconnexion</span></button>
+      </div>
+    </div>
+    <nav id="onglets" class="hidden max-w-5xl mx-auto px-2 flex gap-1 overflow-x-auto" aria-label="Sections">
+      <button type="button" class="onglet actif" data-onglet="tableau"><i class="fas fa-gauge"></i> Tableau de bord</button>
+      <button type="button" class="onglet" data-onglet="vendeurs"><i class="fas fa-store"></i> Vendeurs <span class="compteur hidden" id="nb-a-verifier"></span></button>
+      <button type="button" class="onglet" data-onglet="paiements"><i class="fas fa-receipt"></i> Paiements <span class="compteur hidden" id="nb-paiements"></span></button>
+      <button type="button" class="onglet" data-onglet="messages"><i class="fas fa-comments"></i> Messages <span class="compteur hidden" id="nb-messages"></span></button>
+      <button type="button" class="onglet" data-onglet="reglages"><i class="fas fa-sliders"></i> Réglages</button>
+      <button type="button" class="onglet" data-onglet="journal"><i class="fas fa-clock-rotate-left"></i> Journal</button>
+    </nav>
+  </header>
+
+  <main class="max-w-5xl mx-auto px-4 pt-5 pb-24">
+
+    <!-- Connexion -->
+    <section id="vue-connexion" class="hidden max-w-md mx-auto">
+      <div class="rounded-3xl bg-white border border-slate-200 shadow-xl p-7 text-center">
+        <div class="mx-auto w-14 h-14 rounded-2xl bg-blue-50 text-brand flex items-center justify-center text-2xl mb-4"><i class="fas fa-user-shield"></i></div>
+        <h1 class="text-xl font-extrabold text-brand-navy">Espace administrateur</h1>
+        <p class="mt-2 text-sm text-slate-600">Réservé aux Gmail inscrits comme administrateurs (fichier SQL/2).</p>
+        <button id="btn-google" type="button" class="btn-main mt-5"><i class="fab fa-google mr-2"></i> Continuer avec Gmail</button>
+        <p id="login-error" class="form-error hidden mt-4" role="alert"></p>
+      </div>
+    </section>
+
+    <section id="vue-refus" class="hidden max-w-md mx-auto">
+      <div class="rounded-3xl bg-white border border-slate-200 shadow-xl p-7 text-center">
+        <div class="mx-auto w-14 h-14 rounded-2xl bg-red-50 text-red-600 flex items-center justify-center text-2xl mb-4"><i class="fas fa-lock"></i></div>
+        <h1 class="text-lg font-extrabold text-brand-navy">Accès réservé</h1>
+        <p class="mt-2 text-sm text-slate-600">Le compte <strong id="refus-email" class="break-all"></strong> n'est pas administrateur.</p>
+        <button id="btn-refus-sortir" type="button" class="btn-main mt-5">Changer de compte</button>
+      </div>
+    </section>
+
+    <!-- ═════ TABLEAU DE BORD ═════ -->
+    <section id="onglet-tableau" class="hidden">
+      <div class="flex items-center justify-between gap-3 mb-4">
+        <h1 class="text-2xl font-extrabold text-brand-navy">Tableau de bord</h1>
+        <button id="btn-actualiser" type="button" class="prod-act prod-hide"><i class="fas fa-rotate"></i> Actualiser</button>
+      </div>
+      <div id="kpis" class="kpis"></div>
+      <div class="grid lg:grid-cols-2 gap-4 mt-6">
+        <div class="carte-a"><h2 class="titre-a"><i class="fas fa-id-card text-deal"></i> Identités à vérifier</h2><div id="tb-verifier" class="space-y-2"></div></div>
+        <div class="carte-a"><h2 class="titre-a"><i class="fas fa-receipt text-deal"></i> Paiements à confirmer</h2><div id="tb-paiements" class="space-y-2"></div></div>
+      </div>
+    </section>
+
+    <!-- ═════ VENDEURS ═════ -->
+    <section id="onglet-vendeurs" class="hidden">
+      <h1 class="text-2xl font-extrabold text-brand-navy mb-4">Vendeurs <span id="nb-vendeurs" class="text-base text-slate-400"></span></h1>
+      <div class="grid sm:grid-cols-[1fr_220px] gap-2">
+        <input id="v-recherche" class="field" type="search" placeholder="Rechercher : nom, lien, e-mail, ville, WhatsApp…" aria-label="Rechercher un vendeur">
+        <select id="v-filtre" class="field" aria-label="Filtrer">
+          <option value="">Tous les vendeurs</option>
+          <option value="a_verifier">Identité à vérifier</option>
+          <option value="sans_documents">Sans documents</option>
+          <option value="refuses">Documents refusés</option>
+          <option value="en_ligne">En ligne</option>
+          <option value="essai">En essai</option>
+          <option value="non_demarre">Essai pas démarré</option>
+          <option value="abonnes">Abonnés</option>
+          <option value="expires">Expirés</option>
+          <option value="suspendus">Suspendus</option>
+        </select>
+      </div>
+      <details class="carte-a mt-3">
+        <summary class="font-bold text-sm cursor-pointer"><i class="fas fa-layer-group text-brand"></i> Actions pour TOUS les vendeurs</summary>
+        <div class="grid sm:grid-cols-2 gap-3 mt-3">
+          <div>
+            <label class="field-label" for="tous-limite">Limite de produits de tous les vendeurs</label>
+            <div class="flex gap-2"><input id="tous-limite" class="field" type="number" min="1" max="5000" inputmode="numeric"><button id="btn-tous-limite" type="button" class="prod-act prod-edit shrink-0">Appliquer</button></div>
+            <p class="text-xs text-slate-500 mt-1">Devient aussi la limite des nouveaux vendeurs. Chaque vendeur concerné reçoit une notification.</p>
+          </div>
+          <div>
+            <p class="field-label">Écrire à tous les vendeurs</p>
+            <button id="btn-tous-message" type="button" class="prod-act prod-edit"><i class="fas fa-bullhorn"></i> Message ou annonce à tous</button>
+          </div>
+        </div>
+      </details>
+      <div id="v-liste" class="space-y-2 mt-4" aria-live="polite"></div>
+    </section>
+
+    <!-- ═════ PAIEMENTS ═════ -->
+    <section id="onglet-paiements" class="hidden">
+      <h1 class="text-2xl font-extrabold text-brand-navy mb-1">Paiements</h1>
+      <p class="text-sm text-slate-600 mb-4">Vérifiez chaque référence dans votre application Mobile Money avant de confirmer : la confirmation active l'abonnement immédiatement.</p>
+      <div id="p-attente" class="space-y-2"></div>
+      <h2 class="titre-a mt-6"><i class="fas fa-clock-rotate-left text-slate-400"></i> Historique</h2>
+      <div id="p-historique" class="space-y-1 text-sm"></div>
+    </section>
+
+    <!-- ═════ MESSAGES ═════ -->
+    <section id="onglet-messages" class="hidden">
+      <div class="flex items-center justify-between gap-3 mb-4">
+        <h1 class="text-2xl font-extrabold text-brand-navy">Messages</h1>
+        <button id="btn-nouveau-message" type="button" class="prod-act prod-edit"><i class="fas fa-pen"></i> Nouveau</button>
+      </div>
+      <div id="m-conversations" class="space-y-2"></div>
+    </section>
+
+    <!-- ═════ RÉGLAGES ═════ -->
+    <section id="onglet-reglages" class="hidden">
+      <h1 class="text-2xl font-extrabold text-brand-navy mb-4">Réglages de la plateforme</h1>
+      <form id="form-reglages" class="carte-a space-y-4" novalidate>
+        <div><label class="field-label" for="r-nom">Nom de la plateforme</label><input id="r-nom" class="field" type="text" maxlength="60"></div>
+        <fieldset>
+          <legend class="field-label">Publication des boutiques</legend>
+          <label class="choix-ligne"><input type="radio" name="r-publication" value="immediate"> <span><strong>Immédiate</strong> — la boutique est visible dès l'envoi de la pièce et du selfie. Vous vérifiez plus tard et suspendez si besoin.</span></label>
+          <label class="choix-ligne"><input type="radio" name="r-publication" value="validation"> <span><strong>Après validation</strong> — la boutique reste cachée tant que vous n'avez pas validé l'identité.</span></label>
+        </fieldset>
+        <label class="flex items-center gap-2 text-sm font-semibold"><input id="r-inscriptions" type="checkbox" class="w-5 h-5"> Inscriptions ouvertes (nouveaux vendeurs)</label>
+        <div class="grid sm:grid-cols-3 gap-3">
+          <div><label class="field-label" for="r-essai">Essai gratuit (jours)</label><input id="r-essai" class="field" type="number" min="0" max="365" inputmode="numeric"><p class="text-xs text-slate-500 mt-1">Pour les nouveaux vendeurs.</p></div>
+          <div><label class="field-label" for="r-max">Limite de produits par défaut</label><input id="r-max" class="field" type="number" min="1" max="5000" inputmode="numeric"></div>
+          <div><label class="field-label" for="r-docs">Effacer les documents après (jours)</label><input id="r-docs" class="field" type="number" min="0" max="3650" inputmode="numeric"><p class="text-xs text-slate-500 mt-1">Après la validation. 0 = garder.</p></div>
+        </div>
+        <div class="grid sm:grid-cols-2 gap-3">
+          <div><label class="field-label" for="r-pnum">Numéro Mobile Money (abonnements)</label><input id="r-pnum" class="field" type="tel" inputmode="tel" maxlength="20" placeholder="22961000000"></div>
+          <div><label class="field-label" for="r-pnom">Nom du bénéficiaire</label><input id="r-pnom" class="field" type="text" maxlength="80"></div>
+        </div>
+        <div><label class="field-label" for="r-pinst">Instructions de paiement (facultatif)</label><textarea id="r-pinst" class="field" rows="3" maxlength="600" placeholder="Ex : MTN MoMo ou Moov Money. Gardez le SMS de confirmation."></textarea></div>
+        <div><label class="field-label" for="r-support">WhatsApp du support (bouton « Support » des vendeurs)</label><input id="r-support" class="field" type="tel" inputmode="tel" maxlength="20" placeholder="22961000000"></div>
+        <p id="reglages-error" class="form-error hidden" role="alert"></p>
+        <button id="btn-reglages" type="submit" class="btn-main"><i class="fas fa-check mr-2"></i> Enregistrer les réglages</button>
+      </form>
+
+      <div class="carte-a mt-6">
+        <div class="flex items-center justify-between gap-3">
+          <h2 class="titre-a mb-0"><i class="fas fa-crown text-deal"></i> Formules d'abonnement</h2>
+          <button id="btn-formule-ajouter" type="button" class="prod-act prod-edit"><i class="fas fa-plus"></i> Ajouter</button>
+        </div>
+        <div id="formules-liste" class="space-y-3 mt-3"></div>
+      </div>
+    </section>
+
+    <!-- ═════ JOURNAL ═════ -->
+    <section id="onglet-journal" class="hidden">
+      <h1 class="text-2xl font-extrabold text-brand-navy mb-4">Journal des actions</h1>
+      <div id="journal-liste" class="carte-a text-sm divide-y divide-slate-100"></div>
+    </section>
+  </main>
+
+  <!-- ═════ FICHE VENDEUR ═════ -->
+  <div id="modal-vendeur" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="mv-titre">
+    <div class="modal-panel modal-large">
+      <button type="button" data-fermer="modal-vendeur" class="absolute top-3 right-3 w-10 h-10 rounded-full bg-slate-100 text-slate-600" aria-label="Fermer"><i class="fas fa-times"></i></button>
+      <div id="mv-contenu"></div>
+    </div>
+  </div>
+
+  <!-- ═════ NOUVEAU MESSAGE / CONVERSATION ═════ -->
+  <div id="modal-conv" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="conv-titre">
+    <div class="modal-panel">
+      <button type="button" data-fermer="modal-conv" class="absolute top-3 right-3 w-10 h-10 rounded-full bg-slate-100 text-slate-600" aria-label="Fermer"><i class="fas fa-times"></i></button>
+      <h2 id="conv-titre" class="text-lg font-extrabold text-brand-navy pr-10">Message</h2>
+      <div id="conv-fil" class="fil mt-3"></div>
+      <form id="form-conv" class="space-y-3 mt-3" novalidate>
+        <div id="conv-choix" class="space-y-3">
+          <div><label class="field-label" for="conv-dest">Destinataire</label><select id="conv-dest" class="field"></select></div>
+          <fieldset>
+            <legend class="field-label">Type</legend>
+            <label class="choix-ligne"><input type="radio" name="conv-type" value="message" checked> <span><strong>Message</strong> — dans la messagerie du vendeur, il peut répondre.</span></label>
+            <label class="choix-ligne"><input type="radio" name="conv-type" value="annonce"> <span><strong>Annonce</strong> — notification seule (mise à jour, information…).</span></label>
+          </fieldset>
+          <div id="conv-titre-bloc" class="hidden"><label class="field-label" for="conv-annonce-titre">Titre de l'annonce</label><input id="conv-annonce-titre" class="field" type="text" maxlength="80" placeholder="Ex : Nouvelle fonctionnalité"></div>
+        </div>
+        <div><label class="field-label" for="conv-texte">Texte</label><textarea id="conv-texte" class="field" rows="4" maxlength="1000"></textarea></div>
+        <p id="conv-error" class="form-error hidden" role="alert"></p>
+        <button id="btn-conv-envoyer" type="submit" class="btn-main"><i class="fas fa-paper-plane mr-2"></i> Envoyer</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ═════ SAISIE D'UN MOTIF / D'UNE VALEUR ═════ -->
+  <div id="modal-motif" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="motif-titre">
+    <div class="modal-panel">
+      <h2 id="motif-titre" class="text-lg font-extrabold text-brand-navy">Motif</h2>
+      <p id="motif-aide" class="text-sm text-slate-600 mt-1"></p>
+      <form id="form-motif" class="mt-3 space-y-3" novalidate>
+        <textarea id="motif-texte" class="field" rows="3" maxlength="300"></textarea>
+        <div class="grid grid-cols-2 gap-2">
+          <button id="motif-annuler" type="button" class="action-btn action-btn-ghost">Annuler</button>
+          <button id="motif-ok" type="submit" class="btn-main">Confirmer</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ═════ DOCUMENT EN GRAND ═════ -->
+  <div id="modal-photo" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-label="Document">
+    <div class="modal-panel modal-large p-2">
+      <button type="button" data-fermer="modal-photo" class="absolute top-3 right-3 w-10 h-10 rounded-full bg-white/90 text-slate-700 z-10" aria-label="Fermer"><i class="fas fa-times"></i></button>
+      <img id="photo-grande" alt="Document" class="w-full h-auto rounded-2xl">
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+  <script src="config.js"></script>
+  <script src="shared.js?v=2026-11-30"></script>
+  <script src="admin.js?v=2026-11-30"></script>
+</body>
+</html>
