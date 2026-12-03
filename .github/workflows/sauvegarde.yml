@@ -1,0 +1,46 @@
+# ============================================================================
+# SAUVEGARDE CHIFFRÉE DE LA BASE, chaque dimanche à 2 h (heure du Bénin) — gratuit avec GitHub Actions.
+# Le plan gratuit de Supabase ne fait pas de sauvegarde automatique : celle-ci vous protège.
+# SECRETS à créer (GitHub > votre dépôt > Settings > Secrets and variables > Actions) :
+#   SUPABASE_DB_URL           Supabase > Connect > « Session pooler » (adresse postgresql://… avec votre mot de passe de base)
+#   SAUVEGARDE_MOT_DE_PASSE   un long mot de passe à garder précieusement : il faut le même pour relire la sauvegarde
+# Récupérer une sauvegarde : Actions > « Sauvegarde de la base » > dernière exécution > Artifacts (gardés 30 jours).
+# Déchiffrer : gpg --decrypt sauvegarde-AAAA-MM-JJ.sql.gz.gpg | gunzip > sauvegarde.sql
+# (Seule la base est sauvegardée : les photos restent sur R2 / Supabase Storage, les pièces d'identité ne sont pas copiées.)
+# ============================================================================
+name: Sauvegarde de la base
+on:
+  schedule:
+    - cron: '0 1 * * 0'          # dimanche 1 h UTC = 2 h au Bénin
+  workflow_dispatch: {}          # bouton « Run workflow » pour une sauvegarde immédiate
+permissions:
+  contents: read
+jobs:
+  sauvegarde:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Vérifier les secrets
+        env:
+          DB: ${{ secrets.SUPABASE_DB_URL }}
+          MDP: ${{ secrets.SAUVEGARDE_MOT_DE_PASSE }}
+        run: |
+          if [ -z "$DB" ] || [ -z "$MDP" ]; then echo "::error::Créez les secrets SUPABASE_DB_URL et SAUVEGARDE_MOT_DE_PASSE"; exit 1; fi
+      - name: Exporter, compresser et chiffrer
+        env:
+          DB: ${{ secrets.SUPABASE_DB_URL }}
+          MDP: ${{ secrets.SAUVEGARDE_MOT_DE_PASSE }}
+        run: |
+          set -o pipefail
+          NOM="sauvegarde-$(date -u +%Y-%m-%d).sql.gz.gpg"
+          docker run --rm postgres:17 pg_dump "$DB" --no-owner --no-privileges --schema=public \
+            | gzip -9 \
+            | gpg --batch --yes --symmetric --cipher-algo AES256 --passphrase "$MDP" -o "$NOM"
+          ls -lh "$NOM"
+          echo "NOM=$NOM" >> "$GITHUB_ENV"
+      - name: Garder la sauvegarde 30 jours
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.NOM }}
+          path: ${{ env.NOM }}
+          retention-days: 30

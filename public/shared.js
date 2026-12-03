@@ -14,7 +14,8 @@
     lotAffichage: 12, vitesseBande: 45, whatsappSupport: '', cleCache: 'nb_cache_v1', cleePanier: 'nb_panier_v1',
     boutonsGrille: true, logo: '', protection: {}, enteteImage: {}, theme: {},  // réglages avancés (config.js) : lus par appliquerTheme()
     typeBoutique: 'boutique', auto: {}, liensApercu: null,                      // MODE DOUBLE : désormais choisi PAR VENDEUR (inscription)
-    plateforme: {}                                                               // nom et textes de la page d'accueil de la plateforme
+    plateforme: {},                                                              // nom et textes de la page d'accueil de la plateforme
+    photos: {}                                                                   // photos sur Cloudflare R2 (photos.r2Url)
   };
   var cfg = {};
   var src = window.NB_CONFIG || {};
@@ -268,6 +269,59 @@
   /** Adresse d'image acceptée : https uniquement */
   function urlImage(u) { u = String(u || '').trim(); return /^https:\/\//i.test(u) ? u : ''; }
 
+  /* ══════════════════════════════════════════════════════════════════════════════════════════════
+     PHOTOS : Cloudflare R2 si « photos.r2Url » est rempli dans config.js (stockage 10 Go et téléchargements gratuits),
+     sinon stockage Supabase (comportement d'origine). Utilisé par l'espace vendeur et l'administration (NB.sb requis).
+     • envoyerPhoto('produits', { blob, type, ext }) → { url, chemin }
+     • supprimerPhotos([url, url…]) : chaque photo est effacée là où elle se trouve (R2 ou Supabase). Jamais bloquant.
+     ══════════════════════════════════════════════════════════════════════════════════════════════ */
+  var R2 = String((cfg.photos && cfg.photos.r2Url) || '').trim().replace(/\/+$/, '');
+  if (!/^https:\/\/[^\s]+$/i.test(R2) || /VOTRE/i.test(R2)) R2 = '';
+  var BUCKET_PHOTOS = 'boutique-images';
+  function uuidPhoto() { return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) { var r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }); }
+  function jetonSession() {
+    return window.NB.sb.auth.getSession().then(function (r) { var s = r && r.data && r.data.session; if (!s) throw new Error('Session expirée : reconnectez-vous.'); return s.access_token; });
+  }
+  function appelPhotos(methode, requete, corps, type) {
+    return jetonSession().then(function (t) {
+      var h = { Authorization: 'Bearer ' + t }; if (type) h['Content-Type'] = type;
+      return fetch(location.origin + '/api/photos' + (requete || ''), { method: methode, headers: h, body: corps });
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) {
+        if (!r.ok) { var e = new Error(d.error || ('Envoi de la photo impossible (erreur ' + r.status + ').')); e.status = r.status; throw e; }
+        return d;
+      });
+    });
+  }
+  function envoyerSupabase(dossier, photo) {
+    var sb = window.NB.sb, chemin = window.NB.vendeurId + '/' + dossier + '/' + uuidPhoto() + '.' + photo.ext;
+    return sb.storage.from(BUCKET_PHOTOS).upload(chemin, photo.blob, { contentType: photo.type, cacheControl: '31536000', upsert: false }).then(function (r) {
+      if (r.error) throw r.error;
+      return { chemin: chemin, url: sb.storage.from(BUCKET_PHOTOS).getPublicUrl(chemin).data.publicUrl };
+    });
+  }
+  function envoyerPhoto(dossier, photo) {
+    if (!R2) return envoyerSupabase(dossier, photo);
+    return appelPhotos('POST', '?dossier=' + encodeURIComponent(dossier), photo.blob, photo.type)
+      .then(function (d) { return { chemin: d.cle, url: d.url }; }, function (e) {
+        if (e.status === 503 || e.status === 404) {                     // R2 pas encore relié au projet Cloudflare : on reste sur Supabase
+          if (window.console) console.warn('[photos] R2 indisponible, envoi vers Supabase :', e.message);
+          return envoyerSupabase(dossier, photo);
+        }
+        throw e;
+      });
+  }
+  /** Clé R2 d'une adresse de photo (null si la photo n'est pas sur R2) */
+  function cleR2(u) { u = String(u || ''); return R2 && u.indexOf(R2 + '/') === 0 ? decodeURIComponent(u.slice(R2.length + 1).split('?')[0]) : null; }
+  function supprimerPhotos(urls) {
+    var cles = [], chemins = [];
+    (urls || []).forEach(function (u) { var k = cleR2(u); if (k) cles.push(k); else { var c = cheminImage(u, BUCKET_PHOTOS); if (c) chemins.push(c); } });
+    var t = [];
+    if (cles.length) t.push(appelPhotos('DELETE', '', JSON.stringify({ cles: cles }), 'application/json'));
+    if (chemins.length) t.push(window.NB.sb.storage.from(BUCKET_PHOTOS).remove(chemins));
+    return Promise.all(t.map(function (p) { return p.then(function () { }, function () { }); })).then(function () { });   // nettoyage : jamais bloquant
+  }
+
   /** Logo d'une boutique : celui envoyé par le vendeur depuis son espace (vendeurs.logo_url). */
   function logoUrl(b) { return urlImage(b && b.logo_url); }
   /** Logo de la PLATEFORME (page d'accueil, espace administrateur) : fichier indiqué dans config.js (logo: 'logo/logo.webp'). */
@@ -342,6 +396,7 @@
     cfg: cfg, neon: NEON, api: API, configOk: configOk, lirePublic: lirePublic, cheminImage: cheminImage, icon: icon, el: el, prix: prix, urlImage: urlImage, logoUrl: logoUrl, urlLien: urlLien,
     logoPlateforme: logoPlateforme, slugValide: slugValide, resoudreVendeur: resoudreVendeur, slug: function () { return SLUG; }, codeLien: CODE_V,
     compterCommande: compterCommande, activerAuto: activerAuto, feuille: feuille,
+    photos: { envoyer: envoyerPhoto, supprimer: supprimerPhotos, r2: R2, cleR2: cleR2, appel: appelPhotos },
     chiffres: chiffres, nbMots: nbMots, appliquerCouleur: appliquerCouleur, appliquerTheme: appliquerTheme,
     lire: lire, ecrire: ecrire, effacer: effacer,
     catalogueComplet: catalogueComplet, oublierCatalogue: oublierCatalogue, miniature: miniature,

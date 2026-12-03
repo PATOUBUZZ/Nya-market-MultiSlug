@@ -45,18 +45,18 @@
          (mettez par exemple la date du jour : ?v=2026-12-01). Nouvelle adresse = le navigateur télécharge la nouvelle version.
        ► config.js n'a PAS de numéro : il n'est jamais gardé en cache, vos réglages s'appliquent tout de suite.
        ► Données de la boutique (produits, prix…) : NON concernées, elles suivent « cacheMinutes » dans config.js. -->
-  <link rel="stylesheet" href="style.css?v=2026-11-30">
+  <link rel="stylesheet" href="style.css?v=2026-12-03">
   <!-- AJOUT : bannière promo, icônes TikTok/Facebook, grille 5 colonnes sur ordinateur (n'altère pas style.css) -->
-  <link rel="stylesheet" href="promo.css?v=2026-11-30">
+  <link rel="stylesheet" href="promo.css?v=2026-12-03">
 
   <!-- OPTIMISATION : scripts dans <head> avec « defer » : téléchargés EN MÊME TEMPS que la page est lue, exécutés dans l'ordre
        une fois la page prête (même comportement qu'avant, en plus rapide). -->
   <script src="config.js" defer></script>
-  <script src="shared.js?v=2026-11-30" defer></script>
+  <script src="shared.js?v=2026-12-03" defer></script>
   <!-- AJOUT : protection du contenu (sélection des textes, appui long, téléchargement des images) — réglable dans config.js -->
-  <script src="protection.js?v=2026-11-30" defer></script>
-  <script src="app.js?v=2026-11-30" defer></script>
-  <script src="promo.js?v=2026-11-30" defer></script>
+  <script src="protection.js?v=2026-12-03" defer></script>
+  <script src="app.js?v=2026-12-03" defer></script>
+  <script src="promo.js?v=2026-12-03" defer></script>
 </head>
 <body>
 
@@ -105,8 +105,23 @@
         <li><strong>Vérifiez votre identité</strong><span>Une photo de votre pièce et un selfie, pris depuis votre téléphone.</span></li>
         <li><strong>Ajoutez vos produits et partagez votre lien</strong><span>Vos clients commandent directement sur votre WhatsApp.</span></li>
       </ol>
-      <p class="acc-client">Vous cherchez une boutique ? Demandez son lien au vendeur : il ressemble à <code>…/?vendeur=nom-de-la-boutique</code>.</p>
+
+      <!-- ═════ ANNUAIRE DES BOUTIQUES (chargé seulement quand il arrive à l'écran ; 1 requête, gardée 10 min) ═════ -->
+      <section class="annuaire" id="annuaire" aria-labelledby="ann-titre" hidden>
+        <h2 id="ann-titre">Les boutiques</h2>
+        <div class="ann-outils">
+          <input id="ann-recherche" class="ann-champ" type="search" placeholder="Rechercher une boutique…" aria-label="Rechercher une boutique" autocomplete="off">
+          <select id="ann-ville" class="ann-champ" aria-label="Ville"><option value="">Toutes les villes</option></select>
+        </div>
+        <div class="ann-categories" id="ann-categories" role="group" aria-label="Catégories"></div>
+        <p class="ann-compte" id="ann-compte" aria-live="polite"></p>
+        <div class="ann-grille" id="ann-grille"></div>
+        <button type="button" class="btn ann-plus" id="ann-plus" hidden>Voir plus de boutiques</button>
+      </section>
     </section>
+
+    <!-- Bouton visible SEULEMENT par le vendeur connecté sur SA boutique (ou par l'administrateur) -->
+    <a class="retour-espace" id="retour-espace" href="vendeur.html" hidden>← Mon espace vendeur</a>
 
     <!-- ═════ VUE 1 : GRILLE 2×2 de tous les produits ═════ -->
     <section id="grid-view" aria-label="Produits">

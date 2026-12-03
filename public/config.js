@@ -8,6 +8,17 @@
    ============================================================================ */
 window.NB_CONFIG = {
 
+  /* ── PHOTOS SUR CLOUDFLARE R2 (stockage 10 Go gratuit, téléchargements gratuits et illimités) ──
+        r2Url : adresse PUBLIQUE de votre bucket R2, SANS « / » final.
+          • Sans domaine : l'adresse « Public Development URL » du bucket, ex. 'https://pub-0123456789abcdef.r2.dev'
+            (Cloudflare la réserve aux tests et la limite en cas de très fort trafic : passez à votre domaine dès que possible).
+          • Avec un domaine géré par Cloudflare : ex. 'https://photos.mon-domaine.com' (cache Cloudflare, recommandé).
+        Laissez '' pour garder les photos chez Supabase (fonctionnement d'origine).
+        ⚠️ Il faut AUSSI relier le bucket au projet Pages : Réglages > Liaisons (Bindings) > R2, nom de la variable : PHOTOS.  */
+  photos: {
+    r2Url: 'https://pub-98773e21165d41c684ad9f07d701c459.r2.dev'
+  },
+
   /* ── PLATEFORME : nom et phrase de la page d'accueil (adresse sans « ?vendeur= ») ── */
   plateforme: {
     nom: 'Nya Market',

@@ -15,8 +15,8 @@
       colors: { brand: { DEFAULT: '#2563EB', hi: '#007BFF', navy: '#0B1F4D' }, deal: { DEFAULT: '#F97316', soft: '#FFEDD5' }, ok: '#10B981' }
     } } };
   </script>
-  <link rel="stylesheet" href="vendeur.css?v=2026-11-30">
-  <link rel="stylesheet" href="admin.css?v=2026-11-30">
+  <link rel="stylesheet" href="vendeur.css?v=2026-12-03">
+  <link rel="stylesheet" href="admin.css?v=2026-12-03">
 </head>
 <body class="bg-slate-50 text-slate-900 font-sans antialiased">
 
@@ -74,6 +74,11 @@
         <button id="btn-actualiser" type="button" class="prod-act prod-hide"><i class="fas fa-rotate"></i> Actualiser</button>
       </div>
       <div id="kpis" class="kpis"></div>
+      <div id="push-invite" class="hidden alerte alerte-bleu mt-4"></div>
+      <div class="carte-a mt-6">
+        <h2 class="titre-a"><i class="fas fa-gauge-high text-deal"></i> Usage face aux limites gratuites</h2>
+        <div id="usage" class="space-y-3 text-sm"></div>
+      </div>
       <div class="grid lg:grid-cols-2 gap-4 mt-6">
         <div class="carte-a"><h2 class="titre-a"><i class="fas fa-id-card text-deal"></i> Identités à vérifier</h2><div id="tb-verifier" class="space-y-2"></div></div>
         <div class="carte-a"><h2 class="titre-a"><i class="fas fa-receipt text-deal"></i> Paiements à confirmer</h2><div id="tb-paiements" class="space-y-2"></div></div>
@@ -96,6 +101,7 @@
           <option value="abonnes">Abonnés</option>
           <option value="expires">Expirés</option>
           <option value="suspendus">Suspendus</option>
+          <option value="doublons">Pièce en double</option>
         </select>
       </div>
       <details class="carte-a mt-3">
@@ -144,6 +150,7 @@
           <label class="choix-ligne"><input type="radio" name="r-publication" value="validation"> <span><strong>Après validation</strong> — la boutique reste cachée tant que vous n'avez pas validé l'identité.</span></label>
         </fieldset>
         <label class="flex items-center gap-2 text-sm font-semibold"><input id="r-inscriptions" type="checkbox" class="w-5 h-5"> Inscriptions ouvertes (nouveaux vendeurs)</label>
+        <label class="flex items-center gap-2 text-sm font-semibold"><input id="r-annuaire" type="checkbox" class="w-5 h-5"> Annuaire des boutiques sur la page d'accueil</label>
         <div class="grid sm:grid-cols-3 gap-3">
           <div><label class="field-label" for="r-essai">Essai gratuit (jours)</label><input id="r-essai" class="field" type="number" min="0" max="365" inputmode="numeric"><p class="text-xs text-slate-500 mt-1">Pour les nouveaux vendeurs.</p></div>
           <div><label class="field-label" for="r-max">Limite de produits par défaut</label><input id="r-max" class="field" type="number" min="1" max="5000" inputmode="numeric"></div>
@@ -165,6 +172,48 @@
           <button id="btn-formule-ajouter" type="button" class="prod-act prod-edit"><i class="fas fa-plus"></i> Ajouter</button>
         </div>
         <div id="formules-liste" class="space-y-3 mt-3"></div>
+      </div>
+
+      <!-- ═════ NOTIFICATIONS PUSH ═════ -->
+      <div class="carte-a mt-6">
+        <h2 class="titre-a"><i class="fas fa-bell text-deal"></i> Notifications push (téléphones)</h2>
+        <p id="push-statut" class="text-sm text-slate-700"></p>
+        <details class="mt-3">
+          <summary class="font-bold text-sm cursor-pointer">Configurer (une seule fois)</summary>
+          <ol class="text-sm text-slate-600 list-decimal pl-5 space-y-1 mt-2">
+            <li>Supabase &gt; <strong>Edge Functions</strong> &gt; créez la fonction <code>notifier-push</code> en collant le fichier <code>supabase/functions/notifier-push/index.ts</code> du zip, puis désactivez « Enforce JWT verification ».</li>
+            <li>Touchez ci-dessous « Générer les clés et enregistrer ».</li>
+            <li>Supabase &gt; Edge Functions &gt; <strong>Secrets</strong> : créez <code>PUSH_SECRET</code> et <code>VAPID_JWK</code> avec les valeurs affichées.</li>
+            <li>Activez les notifications sur votre téléphone, puis « Envoyer un test ».</li>
+          </ol>
+          <label class="field-label mt-3" for="push-url">Adresse de la fonction</label>
+          <input id="push-url" class="field" type="url" placeholder="https://VOTRE-PROJET.supabase.co/functions/v1/notifier-push">
+          <button id="btn-push-generer" type="button" class="prod-act prod-edit mt-2"><i class="fas fa-key"></i> Générer les clés et enregistrer</button>
+          <div id="push-secrets" class="hidden mt-3 rounded-2xl bg-amber-50 border border-amber-200 p-3 text-sm space-y-2"></div>
+        </details>
+        <div class="flex flex-wrap gap-2 mt-3">
+          <button id="btn-push-admin" type="button" class="prod-act prod-edit"><i class="fas fa-mobile-alt"></i> <span id="btn-push-admin-txt">Activer sur ce téléphone</span></button>
+          <button id="btn-push-test" type="button" class="prod-act prod-hide"><i class="fas fa-paper-plane"></i> Envoyer un test</button>
+        </div>
+      </div>
+
+      <!-- ═════ PHOTOS SUR CLOUDFLARE R2 ═════ -->
+      <div class="carte-a mt-6">
+        <h2 class="titre-a"><i class="fas fa-images text-deal"></i> Photos sur Cloudflare R2</h2>
+        <p id="r2-statut" class="text-sm text-slate-700"></p>
+        <div class="flex flex-wrap gap-2 mt-3">
+          <button id="btn-r2-transferer" type="button" class="prod-act prod-edit"><i class="fas fa-truck-fast"></i> Transférer les anciennes photos vers R2</button>
+        </div>
+        <p id="r2-progression" class="text-sm text-slate-600 mt-2" aria-live="polite"></p>
+        <details class="mt-3">
+          <summary class="font-bold text-sm cursor-pointer">Changer l'adresse des photos (ex. passage à votre propre domaine)</summary>
+          <p class="text-xs text-slate-500 mt-2">1) Reliez le nouveau domaine au bucket R2 ; 2) mettez la nouvelle adresse dans <code>config.js</code> (<code>photos.r2Url</code>) et redéployez ; 3) remplacez ici l'ancienne adresse par la nouvelle dans toute la base.</p>
+          <div class="grid sm:grid-cols-2 gap-2 mt-2">
+            <input id="r2-ancien" class="field" type="url" placeholder="Ancienne : https://pub-xxxx.r2.dev">
+            <input id="r2-nouveau" class="field" type="url" placeholder="Nouvelle : https://photos.mon-domaine.com">
+          </div>
+          <button id="btn-r2-domaine" type="button" class="prod-act prod-edit mt-2"><i class="fas fa-right-left"></i> Remplacer dans toute la base</button>
+        </details>
       </div>
     </section>
 
@@ -233,7 +282,9 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
   <script src="config.js"></script>
-  <script src="shared.js?v=2026-11-30"></script>
-  <script src="admin.js?v=2026-11-30"></script>
+  <script src="shared.js?v=2026-12-03"></script>
+  <script src="push.js?v=2026-12-03"></script>
+  <script src="pwa.js?v=2026-12-03"></script>
+  <script src="admin.js?v=2026-12-03"></script>
 </body>
 </html>

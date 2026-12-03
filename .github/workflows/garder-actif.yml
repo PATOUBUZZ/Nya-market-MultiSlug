@@ -1,0 +1,29 @@
+# ============================================================================
+# GARDER SUPABASE ÉVEILLÉ : une petite lecture chaque jour.
+# Supabase met en pause les projets GRATUITS sans activité pendant 7 jours ; cette visite quotidienne l'évite.
+# SECRETS (GitHub > Settings > Secrets and variables > Actions) :
+#   SUPABASE_URL   ex. https://VOTRE-PROJET.supabase.co
+#   SUPABASE_KEY   votre clé PUBLIQUE (la même que dans config.js — jamais la clé service_role)
+# ⚠️ GitHub suspend les tâches planifiées d'un dépôt sans aucun « commit » pendant 60 jours : faites au moins
+#    une petite modification tous les deux mois (ou relancez la tâche dans l'onglet Actions).
+# ============================================================================
+name: Garder Supabase actif
+on:
+  schedule:
+    - cron: '17 6 * * *'         # chaque jour vers 7 h au Bénin
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Lecture de l'annuaire
+        env:
+          URL: ${{ secrets.SUPABASE_URL }}
+          CLE: ${{ secrets.SUPABASE_KEY }}
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H "apikey: $CLE" "$URL/rest/v1/rpc/annuaire?p_page=0")
+          echo "Réponse : $code"
+          [ "$code" = "200" ]

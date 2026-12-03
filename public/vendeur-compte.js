@@ -82,7 +82,7 @@
     if (nom.length < 2 || nom.length > 60) return err('insc-error', 'Indiquez le nom de votre boutique (2 à 60 caractères).');
     if (wa.length < 8 || wa.length > 15) return err('insc-error', 'Numéro WhatsApp invalide : 8 à 15 chiffres avec l’indicatif (ex. 22961000000).');
     var btn = $('btn-inscription'); O().occupeBtn(btn, true, 'Création de votre boutique…');
-    sb().rpc('creer_ma_boutique', { p_nom: nom, p_whatsapp: wa, p_ville: ville, p_type: type }).then(function (r) {
+    sb().rpc('creer_ma_boutique', { p_nom: nom, p_whatsapp: wa, p_ville: ville, p_type: type, p_categorie: $('insc-categorie').value }).then(function (r) {
       if (r.error) throw r.error;
       O().toast('Boutique créée ✓ Votre lien : ?vendeur=' + r.data.vendeur.slug);
       return NB.routerCompte(r.data);
@@ -162,6 +162,8 @@
     err('verif-error');
     if (!C.piece) return err('verif-error', 'Ajoutez la photo de votre pièce (étape 1).');
     if (!C.selfie) return err('verif-error', 'Prenez votre selfie (étape 2).');
+    var numero = $('verif-numero').value.trim(), norm = numero.replace(/[^A-Za-z0-9]/g, '');
+    if (norm.length < 5 || norm.length > 30) return err('verif-error', 'Recopiez le numéro de votre pièce (5 à 30 lettres ou chiffres).');
     if (!$('verif-accord').checked) return err('verif-error', 'Cochez la case d’accord pour envoyer vos documents.');
     var uid = S().session && S().session.user && S().session.user.id;
     if (!uid) return err('verif-error', 'Session expirée : reconnectez-vous.');
@@ -173,12 +175,12 @@
     O().occupeBtn(btn, true, 'Envoi sécurisé…');
     var piece;
     up(C.piece).then(function (c) { piece = c; return up(C.selfie); }).then(function (selfie) {
-      return sb().rpc('envoyer_identite', { p_type: $('verif-type').value, p_piece: piece, p_selfie: selfie, p_consentement: true });
+      return sb().rpc('envoyer_identite', { p_type: $('verif-type').value, p_numero: numero, p_piece: piece, p_selfie: selfie, p_consentement: true });
     }).then(function (r) {
       if (r.error) throw r.error;
       var anciens = (r.data && r.data.anciens) || [];
       if (anciens.length) bucket.remove(anciens).then(function () { }, function () { });   // anciennes photos (renvoi après refus)
-      O().toast('Documents envoyés ✓');
+      O().toast(r.data && r.data.doublon ? 'Documents envoyés. Cette pièce est déjà liée à une autre boutique : pas de nouvel essai gratuit.' : 'Documents envoyés ✓');
       return sb().rpc('mon_compte').then(function (r2) { if (r2.error) throw r2.error; return NB.routerCompte(r2.data); });
     }).catch(function (e) {
       if (envoyes.length) bucket.remove(envoyes).then(function () { }, function () { });
@@ -190,7 +192,15 @@
   function afficherTableau(c) {
     C.compte = c; S().compte = c;
     dessinerStatut(); dessinerAcces(); majPastilles(c); remplirAuto();
-    demarrerSuivi();
+    demarrerSuivi(); suivreAncre();
+  }
+  /** Lien d'une notification push : vendeur.html#messages / #abonnement / #notifications → ouvre directement le bon écran */
+  function suivreAncre() {
+    if (!C.compte || !C.compte.vendeur) return;
+    var a = location.hash.replace('#', '');
+    if (!a) return;
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* sans gravité */ }
+    if (a === 'messages') ouvrirMessages(); else if (a === 'abonnement') ouvrirAbonnement(); else if (a === 'notifications') ouvrirNotifications();
   }
 
   function alerte(classe, titre, texte, action) {
@@ -210,7 +220,13 @@
       (v.clics_commander ? ' · ' + pl(v.clics_commander, 'clic') + ' sur « Commander » reçus jusqu’ici.' : '.'), ['Choisir une formule', ouvrirAbonnement]));
     if (c.paiement_en_attente) z.appendChild(alerte('alerte-bleu', 'Paiement en cours de vérification', 'Formule ' + c.paiement_en_attente.formule_nom + ' : vous recevrez une notification dès la confirmation.'));
     if (c.nb_masques_admin) z.appendChild(alerte('alerte-orange', pl(c.nb_masques_admin, 'produit') + ' masqué' + (c.nb_masques_admin > 1 ? 's' : '') + ' par l’administrateur', 'Le motif est indiqué sous chaque produit concerné, dans « Mes produits ».'));
-    if (e.acces === 'non_demarre' && !c.nb_produits) z.appendChild(alerte('alerte-vert', 'Ajoutez votre premier produit', 'Votre essai gratuit de ' + v.essai_jours + ' jours démarrera à ce moment-là.'));
+    if (e.acces === 'non_demarre' && !c.nb_produits) z.appendChild(alerte('alerte-vert', 'Ajoutez votre premier produit', v.essai_jours > 0 ? 'Votre essai gratuit de ' + v.essai_jours + ' jours démarrera à ce moment-là.' : 'Choisissez une formule dans « Abonnement » pour que votre boutique soit visible.'));
+    if (!c.push_actif && clePush() && NB.push && NB.push.supporte() && Notification.permission !== 'denied')
+      z.appendChild(alerte('alerte-bleu', '🔔 Activez les notifications', 'Recevez mes messages, la validation de votre boutique et les rappels d’abonnement directement sur ce téléphone.', ['Activer', function () { $('btn-push').dataset.etat = 'inactif'; basculerPush(); }]));
+    if (!estInstalle() && invitationInstall)
+      z.appendChild(alerte('alerte-vert', '📲 Installez l’application', 'Une icône sur votre écran d’accueil pour ouvrir votre espace vendeur en un geste.', ['Installer', installer]));
+    else if (!estInstalle() && /iPhone|iPad/i.test(navigator.userAgent) && clePush() && !c.push_actif)
+      z.appendChild(alerte('alerte-vert', '📲 Sur iPhone', 'Pour recevoir les notifications : touchez Partager puis « Sur l’écran d’accueil », et ouvrez votre espace depuis la nouvelle icône.'));
   }
 
   function dessinerAcces() {
@@ -298,8 +314,7 @@
   function ouvrirNotifications() {
     O().ouvrirModal('modal-notifs');
     var l = $('notifs-liste'); l.textContent = ''; l.appendChild(el('p', { 'class': 'text-sm text-slate-500', text: 'Chargement…' }));
-    var auto = $('btn-notif-autoriser'), possible = 'Notification' in window && Notification.permission === 'default';
-    auto.classList.toggle('hidden', !possible);
+    majPush();
     sb().from('notifications').select('*').eq('vendeur_id', NB.vendeurId).order('cree_le', { ascending: false }).limit(50).then(function (r) {
       if (r.error) throw r.error;
       l.textContent = '';
@@ -314,12 +329,44 @@
       if (r.data.some(function (n) { return !n.lue; })) return sb().rpc('marquer_notifications_lues').then(function () { C.compte.notifications_non_lues = 0; majPastilles(C.compte); });
     }).catch(function (e) { l.textContent = ''; l.appendChild(el('p', { 'class': 'form-error', text: O().messageErreur(e) })); });
   }
-  function autoriserAlertes() {
-    if (!('Notification' in window)) return;
-    Notification.requestPermission().then(function (p) {
-      $('btn-notif-autoriser').classList.add('hidden');
-      O().toast(p === 'granted' ? 'Alertes activées ✓ (quand votre espace vendeur est ouvert)' : 'Alertes refusées : vous pourrez les activer dans les réglages du navigateur.');
+  /* ── Notifications PUSH (sur le téléphone, même navigateur fermé) — push.js ── */
+  function clePush() { return (C.compte && C.compte.plateforme && C.compte.plateforme.push_configure && C.compte.plateforme.vapid_public) || ''; }
+  var TEXTES_PUSH = {
+    actif: ['✅ Ce téléphone reçoit les notifications, même navigateur fermé.', 'Ne plus recevoir sur ce téléphone'],
+    inactif: ['Recevez vos messages, validations et rappels d’abonnement comme une application.', 'Recevoir les notifications sur ce téléphone'],
+    refuse: ['Notifications bloquées : autorisez-les pour ce site dans les réglages du navigateur, puis rechargez.', ''],
+    impossible: ['Ce navigateur ne reçoit pas les notifications. Sur iPhone : ajoutez d’abord le site à l’écran d’accueil (Partager → Sur l’écran d’accueil).', '']
+  };
+  function majPush() {
+    var z = $('push-zone');
+    if (!NB.push || !clePush()) { z.classList.add('hidden'); return Promise.resolve('non_configure'); }
+    return NB.push.etat(clePush()).then(function (e) {
+      var t = TEXTES_PUSH[e] || TEXTES_PUSH.inactif;
+      z.classList.remove('hidden'); $('push-etat').textContent = t[0];
+      $('btn-push').classList.toggle('hidden', !t[1]); $('btn-push-txt').textContent = t[1];
+      $('btn-push').dataset.etat = e;
+      return e;
     });
+  }
+  function basculerPush() {
+    var b = $('btn-push'), actif = b.dataset.etat === 'actif';
+    b.disabled = true;
+    (actif ? NB.push.desactiver() : NB.push.activer(clePush())).then(function (e) {
+      O().toast(e === 'actif' ? 'Notifications activées sur ce téléphone ✓' : 'Notifications désactivées sur ce téléphone.');
+      if (C.compte) C.compte.push_actif = e === 'actif';
+      dessinerStatut();
+    }).catch(function (e) { O().toast(O().messageErreur(e)); }).then(function () { b.disabled = false; majPush(); });
+  }
+
+  /* ── Installer l'espace vendeur comme une application (icône sur l'écran d'accueil) ── */
+  var invitationInstall = null;
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); invitationInstall = e; if (C.compte) dessinerStatut(); });
+  window.addEventListener('appinstalled', function () { invitationInstall = null; O().toast('Application installée ✓'); if (C.compte) dessinerStatut(); });
+  function estInstalle() { return (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true; }
+  function installer() {
+    if (!invitationInstall) return;
+    invitationInstall.prompt();
+    invitationInstall.userChoice.then(function () { invitationInstall = null; dessinerStatut(); });
   }
 
   /* ── Messages avec l'administrateur ── */
@@ -432,6 +479,7 @@
     dessinerLogo(NB.logoUrl(b));
     $('app-couleur').value = /^#[0-9a-f]{6}$/i.test(b.couleur) ? b.couleur : '#2563eb'; $('app-couleur-txt').textContent = $('app-couleur').value;
     var r = document.querySelector('input[name="app-type"][value="' + (b.type_boutique === 'auto' ? 'auto' : 'boutique') + '"]'); if (r) r.checked = true;
+    $('app-categorie').value = b.categorie || 'Autre'; $('app-annuaire').checked = b.annuaire_visible !== false;
     O().ouvrirModal('modal-apparence');
   }
   function dessinerLogo(src) {
@@ -447,27 +495,22 @@
   function enregistrerApparence() {
     err('apparence-error');
     var b = S().boutique, couleur = $('app-couleur').value, type = (document.querySelector('input[name="app-type"]:checked') || {}).value || 'boutique';
-    var btn = $('btn-apparence-save'), bucket = sb().storage.from('boutique-images'), nouveau = null, ancien = b.logo_url;
+    var btn = $('btn-apparence-save'), nouveau = null, ancien = b.logo_url;
     O().occupeBtn(btn, true, 'Enregistrement…');
     var etape = Promise.resolve(C.logo === undefined ? ancien : null);
-    if (C.logo) {
-      var chemin = NB.vendeurId + '/logo/' + O().uuid() + '.' + C.logo.ext;
-      etape = bucket.upload(chemin, C.logo.blob, { contentType: C.logo.type, cacheControl: '31536000', upsert: false }).then(function (r) {
-        if (r.error) throw r.error; nouveau = chemin; return bucket.getPublicUrl(chemin).data.publicUrl;
-      });
-    }
+    if (C.logo) etape = NB.photos.envoyer('logo', C.logo).then(function (r) { nouveau = r.url; return r.url; });   // R2 ou Supabase
     etape.then(function (logo) {
-      return sb().from('vendeurs').update({ logo_url: logo || null, couleur: couleur, type_boutique: type }).eq('id', NB.vendeurId).select().single();
+      return sb().from('vendeurs').update({ logo_url: logo || null, couleur: couleur, type_boutique: type, categorie: $('app-categorie').value, annuaire_visible: $('app-annuaire').checked }).eq('id', NB.vendeurId).select().single();
     }).then(function (r) {
       if (r.error) throw r.error;
-      if (C.logo !== undefined && ancien) { var vieux = NB.cheminImage(ancien, 'boutique-images'); if (vieux) bucket.remove([vieux]).then(function () { }, function () { }); }
+      if (C.logo !== undefined && ancien) NB.photos.supprimer([ancien]);
       NB.invaliderCacheVendeur();
       var typeChange = type !== b.type_boutique;
       Object.assign(b, r.data); O().fermerModal('modal-apparence');
       if (typeChange) { O().toast('Type de boutique changé ✓ Rechargement…'); setTimeout(function () { location.reload(); }, 900); return; }
       O().dessinerTout(); O().toast('Enregistré ✓');
     }).catch(function (e) {
-      if (nouveau) bucket.remove([nouveau]).then(function () { }, function () { });
+      if (nouveau) NB.photos.supprimer([nouveau]);
       err('apparence-error', O().messageErreur(e));
     }).then(function () { O().occupeBtn(btn, false); });
   }
@@ -532,7 +575,8 @@
     $('btn-verif-envoyer').onclick = envoyerDocuments;
 
     $('btn-cloche').onclick = ouvrirNotifications;
-    $('btn-notif-autoriser').onclick = autoriserAlertes;
+    $('btn-push').onclick = basculerPush;
+    window.addEventListener('hashchange', suivreAncre);
     $('btn-messages').onclick = ouvrirMessages;
     $('btn-bas-messages').onclick = ouvrirMessages;
     $('form-message').addEventListener('submit', envoyerMessage);

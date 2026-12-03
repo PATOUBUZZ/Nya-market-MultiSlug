@@ -22,7 +22,6 @@
   'use strict';
 
   var NB = window.NB, cfg = NB.cfg, $ = NB.$;
-  var BUCKET = 'boutique-images';
   var DEFAUT_MAX = 16;                         // doit rester identique à la valeur par défaut du SQL
   var MAX_PHOTOS = 4;                          // MODE AUTO : remplacé par config.js > auto.photosMax (12) au démarrage
   var MAX_ANNONCES = 10;
@@ -73,7 +72,8 @@
     var m = String((e && (e.message || e.error_description)) || e || 'Erreur inconnue');
     if (/Connexion requise|JWT expired|invalid JWT/i.test(m)) return 'Session expirée : reconnectez-vous.';
     if (/row-level security|violates row|permission denied|PGRST116|42501/i.test(m)) return 'Accès refusé : reconnectez-vous.';
-    if (/Limite de/i.test(m)) return m;
+    if (/Limite de|déjà utilisé|une seule boutique|pièce invalide|Numéro de la pièce/i.test(m)) return m;
+    if (/vendeurs_whatsapp_unique|duplicate key.*whatsapp/i.test(m)) return 'Ce numéro WhatsApp est déjà utilisé par une autre boutique.';
     if (/plus_infos/i.test(m)) return '« Plus d’informations » : 60 mots maximum.';
     if (/ancien_prix/i.test(m)) return 'Le prix promotionnel doit être inférieur au prix normal.';
     if (/images/i.test(m) && /check|violat/i.test(m)) return 'Il faut entre 1 et ' + MAX_PHOTOS + ' photos valides' + (MAX_PHOTOS > 4 ? ' (plus de 4 photos : exécutez d’abord SQL/7-mode-auto.sql).' : '.');
@@ -222,19 +222,9 @@
   }
 
   /* ───────────────────────────── Stockage ───────────────────────────── */
-  function envoyerFichier(dossier, photo) {
-    var chemin = NB.vendeurId + '/' + dossier + '/' + uuid() + '.' + photo.ext;      // MULTI-VENDEURS : chaque vendeur a SON dossier
-    return sb.storage.from(BUCKET).upload(chemin, photo.blob, { contentType: photo.type, cacheControl: '31536000', upsert: false }).then(function (r) {
-      if (r.error) throw r.error;
-      return { chemin: chemin, url: sb.storage.from(BUCKET).getPublicUrl(chemin).data.publicUrl };
-    });
-  }
-  function cheminDepuisUrl(u) { return NB.cheminImage(u, BUCKET); }
-  function supprimerFichiers(urls) {
-    var chemins = (urls || []).map(cheminDepuisUrl).filter(Boolean);
-    if (!chemins.length) return Promise.resolve();
-    return sb.storage.from(BUCKET).remove(chemins).then(function () { /* nettoyage : l'échec n'est pas bloquant */ }, function () { });
-  }
+  // PHOTOS : Cloudflare R2 (config.js > photos.r2Url) ou Supabase — voir NB.photos dans shared.js. Toujours dans le dossier DU vendeur.
+  function envoyerFichier(dossier, photo) { return NB.photos.envoyer(dossier, photo); }
+  function supprimerFichiers(urls) { return NB.photos.supprimer(urls); }
 
   /* ───────────────────────────── Écrans ───────────────────────────── */
   function vue(nom) {

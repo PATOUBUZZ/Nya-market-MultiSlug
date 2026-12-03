@@ -60,19 +60,8 @@
   }
 
   /* ───────────────────────────── Stockage des images ───────────────────────────── */
-  function envoyer(photo) {
-    var chemin = NB.vendeurId + '/' + DOSSIER + '/' + uuid() + '.' + photo.ext;      // MULTI-VENDEURS : dossier du vendeur
-    return sb().storage.from(BUCKET).upload(chemin, photo.blob, { contentType: photo.type, cacheControl: '31536000', upsert: false }).then(function (r) {
-      if (r.error) throw r.error;
-      return { url: sb().storage.from(BUCKET).getPublicUrl(chemin).data.publicUrl };
-    });
-  }
-  function cheminDepuisUrl(u) { return NB.cheminImage(u, BUCKET); }
-  function supprimerFichiers(urls) {
-    var chemins = (urls || []).map(cheminDepuisUrl).filter(Boolean);
-    if (!chemins.length) return Promise.resolve();
-    return sb().storage.from(BUCKET).remove(chemins).then(function () { /* nettoyage : l'échec n'est pas bloquant */ }, function () { });
-  }
+  function envoyer(photo) { return NB.photos.envoyer(DOSSIER, photo); }          // R2 ou Supabase (shared.js), dossier du vendeur
+  function supprimerFichiers(urls) { return NB.photos.supprimer(urls); }
 
   /* ───────────────────────────── 1) BANNIÈRE : éditeur des 3 diapositives ───────────────────────────── */
   function libererApercu(s) { if (s.nouveau && s.nouveau.apercu) { try { URL.revokeObjectURL(s.nouveau.apercu); } catch (e) { /* sans gravité */ } } }

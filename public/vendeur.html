@@ -33,9 +33,9 @@
       } }
     };
   </script>
-  <link rel="stylesheet" href="vendeur.css?v=2026-11-30">
+  <link rel="stylesheet" href="vendeur.css?v=2026-12-03">
   <!-- AJOUT : styles des sections « Bannière promo » et « Réseaux sociaux » (n'altère pas vendeur.css) -->
-  <link rel="stylesheet" href="vendeur-promo.css?v=2026-11-30">
+  <link rel="stylesheet" href="vendeur-promo.css?v=2026-12-03">
 </head>
 
 <body class="bg-slate-50 text-slate-900 font-sans antialiased">
@@ -147,6 +147,10 @@
               <label class="choix-type"><input type="radio" name="insc-type" value="auto"><span><i class="fas fa-car"></i><strong>Des véhicules</strong><small>Concessionnaire, fiche technique</small></span></label>
             </div>
           </fieldset>
+          <div>
+            <label class="field-label" for="insc-categorie"><i class="fas fa-tag"></i> Catégorie (pour l'annuaire des boutiques)</label>
+            <select class="field" id="insc-categorie"><option>Mode et vêtements</option><option>Chaussures et accessoires</option><option>Beauté et cosmétiques</option><option>Téléphones et électronique</option><option>Maison et décoration</option><option>Alimentation et boissons</option><option>Enfants et bébés</option><option>Sport et loisirs</option><option>Véhicules</option><option>Services</option><option selected>Autre</option></select>
+          </div>
           <p id="insc-error" class="form-error hidden" role="alert"></p>
           <button id="btn-inscription" type="submit" class="btn-main"><i class="fas fa-rocket mr-2"></i> Créer ma boutique</button>
           <p class="text-xs text-slate-500 text-center" id="insc-essai">Essai gratuit, sans engagement.</p>
@@ -171,6 +175,12 @@
             <option value="Permis">Permis de conduire</option>
             <option value="Autre">Autre pièce officielle</option>
           </select>
+        </div>
+
+        <div class="mt-4">
+          <label class="field-label" for="verif-numero"><i class="fas fa-hashtag"></i> Numéro de la pièce (tel qu'il est écrit dessus)</label>
+          <input class="field" id="verif-numero" type="text" maxlength="40" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Ex : 1234567890">
+          <p class="text-xs text-slate-500 mt-1">Il sert seulement à vérifier qu'une personne n'a qu'une boutique : il n'est jamais enregistré en clair.</p>
         </div>
 
         <div class="mt-5">
@@ -572,7 +582,10 @@
     <div class="modal-panel">
       <button type="button" data-fermer="modal-notifs" class="absolute top-3 right-3 w-10 h-10 rounded-full bg-slate-100 text-slate-600 active:scale-90" aria-label="Fermer"><i class="fas fa-times"></i></button>
       <h2 id="notifs-title" class="text-lg font-extrabold text-brand-navy pr-10"><i class="fas fa-bell text-deal mr-1"></i> Notifications</h2>
-      <button id="btn-notif-autoriser" type="button" class="hidden action-btn action-btn-ghost w-full mt-3"><i class="fas fa-mobile-alt"></i> Recevoir aussi les alertes sur ce téléphone</button>
+      <div id="push-zone" class="hidden mt-3 rounded-2xl bg-slate-50 border border-slate-200 p-3 text-sm">
+        <p id="push-etat" class="text-slate-700"></p>
+        <button id="btn-push" type="button" class="action-btn w-full mt-2"><i class="fas fa-mobile-alt"></i> <span id="btn-push-txt">Recevoir les notifications sur ce téléphone</span></button>
+      </div>
       <div id="notifs-liste" class="mt-4 space-y-2"></div>
     </div>
   </div>
@@ -652,6 +665,9 @@
       <p class="text-xs text-slate-500 mt-1">Image carrée de préférence ; elle est réduite automatiquement.</p>
       <label class="field-label mt-4" for="app-couleur"><i class="fas fa-palette"></i> Couleur principale de votre boutique</label>
       <div class="flex items-center gap-3"><input id="app-couleur" type="color" class="w-14 h-11 rounded-lg border border-slate-200"><span id="app-couleur-txt" class="text-sm font-mono text-slate-600"></span></div>
+      <label class="field-label mt-4" for="app-categorie"><i class="fas fa-tag"></i> Catégorie</label>
+      <select class="field" id="app-categorie"><option>Mode et vêtements</option><option>Chaussures et accessoires</option><option>Beauté et cosmétiques</option><option>Téléphones et électronique</option><option>Maison et décoration</option><option>Alimentation et boissons</option><option>Enfants et bébés</option><option>Sport et loisirs</option><option>Véhicules</option><option>Services</option><option>Autre</option></select>
+      <label class="flex items-center gap-2 mt-2 text-sm"><input id="app-annuaire" type="checkbox" class="w-5 h-5"> Apparaître dans l'annuaire des boutiques (page d'accueil)</label>
       <fieldset class="mt-4">
         <legend class="field-label"><i class="fas fa-tags"></i> Type de boutique</legend>
         <div class="grid grid-cols-2 gap-2">
@@ -671,12 +687,13 @@
   <!-- OPTIMISATION : ?v=… = numéro de version (voir l'explication dans index.html). Changez-le ici ET dans index.html
        à chaque modification d'un fichier .js ou .css. config.js n'en a pas besoin (jamais gardé en cache). -->
   <script src="config.js"></script>
-  <script src="shared.js?v=2026-11-30"></script>
-  <script src="protection.js?v=2026-11-30"></script>
-  <script src="vendeur.js?v=2026-11-30"></script>
-  <script src="vendeur-compte.js?v=2026-11-30"></script>
-  <script src="vendeur-promo.js?v=2026-11-30"></script>
-  <script src="vendeur-header.js?v=2026-11-30"></script>
-  <script src="pwa.js?v=2026-11-30"></script>
+  <script src="shared.js?v=2026-12-03"></script>
+  <script src="protection.js?v=2026-12-03"></script>
+  <script src="vendeur.js?v=2026-12-03"></script>
+  <script src="push.js?v=2026-12-03"></script>
+  <script src="vendeur-compte.js?v=2026-12-03"></script>
+  <script src="vendeur-promo.js?v=2026-12-03"></script>
+  <script src="vendeur-header.js?v=2026-12-03"></script>
+  <script src="pwa.js?v=2026-12-03"></script>
 </body>
 </html>

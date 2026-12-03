@@ -85,7 +85,7 @@
   function telecharger() {
     return NB.catalogueComplet().then(function (d) {
       if (d.etat !== 'ok') return { t: Date.now(), etat: d.etat, nom: d.nom || '', couleur: d.couleur };
-      return { t: Date.now(), etat: 'ok', apercu: !!d.apercu, raison: d.raison || null, boutique: d.boutique || {}, produits: d.produits || [], annonces: d.annonces || [] };
+      return { t: Date.now(), etat: 'ok', apercu: !!d.apercu, raison: d.raison || null, proprietaire: !!d.proprietaire, admin: !!d.admin, boutique: d.boutique || {}, produits: d.produits || [], annonces: d.annonces || [] };
     });
   }
   /** Cache (localStorage) — 3 cas :
@@ -555,6 +555,9 @@
 
   function afficherDonnees(d) {
     NB.appliquerCouleur(d.boutique && d.boutique.couleur);
+    // Retour à l'espace : visible seulement par le propriétaire connecté (ou l'administrateur), jamais par les clients
+    var re = $('retour-espace');
+    if (re) { re.hidden = !(d.proprietaire || d.admin); re.setAttribute('href', cheminBase() + (d.proprietaire ? 'vendeur.html' : 'admin.html')); re.textContent = d.proprietaire ? '← Mon espace vendeur' : '← Administration'; }
     $('cart-btn').hidden = !!NB.estAuto;
     var ap = $('apercu-bandeau');
     if (ap) {
@@ -634,6 +637,70 @@
     if (lg) bl.appendChild(el('img', { src: lg, alt: '', width: 46, height: 46 })); else bl.textContent = P.nom.charAt(0).toUpperCase();
     $('acc-titre').textContent = P.nom; $('acc-slogan').textContent = P.slogan;
     acc.hidden = false; mesurerHaut();
+    preparerAnnuaire();
+  }
+
+  /* ───────────────────────────── ANNUAIRE DES BOUTIQUES (page d'accueil) ─────────────────────────────
+     OPTIMISATION : chargé seulement quand la section arrive à l'écran ; 1 requête (rpc annuaire) par recherche ;
+     la liste par défaut est gardée 10 min dans le navigateur ; recherche lancée 350 ms après la dernière lettre. */
+  var ANN = { page: 0, recherche: '', ville: '', categorie: '', minuteur: null, charge: false };
+  function cleAnnuaire() { return cfg.cleCacheBase + '_annuaire'; }
+  function preparerAnnuaire() {
+    var sec = $('annuaire'); if (!sec || ANN.prepare) return; ANN.prepare = true;
+    sec.hidden = false;
+    $('ann-recherche').addEventListener('input', function () { clearTimeout(ANN.minuteur); ANN.minuteur = setTimeout(function () { ANN.recherche = $('ann-recherche').value.trim(); chargerAnnuaire(false); }, 350); });
+    $('ann-ville').addEventListener('change', function () { ANN.ville = this.value; chargerAnnuaire(false); });
+    $('ann-plus').addEventListener('click', function () { chargerAnnuaire(true); });
+    if ('IntersectionObserver' in window) {
+      var io = new IntersectionObserver(function (l) { if (l[0].isIntersecting) { io.disconnect(); chargerAnnuaire(false); } }, { rootMargin: '300px' });
+      io.observe(sec);
+    } else chargerAnnuaire(false);
+  }
+  function chargerAnnuaire(suite) {
+    ANN.page = suite ? ANN.page + 1 : 0;
+    var defaut = !ANN.recherche && !ANN.ville && !ANN.categorie && !ANN.page, c = defaut ? NB.lire(cleAnnuaire()) : null;
+    // Liste par défaut : affichée tout de suite depuis la mémoire, puis remise à jour (au plus une lecture par minute)
+    if (c && c.d) { dessinerAnnuaire(c.d, false); if (Date.now() - (c.t || 0) < 60000) return; }
+    var q = 'rpc/annuaire?p_recherche=' + encodeURIComponent(ANN.recherche) + '&p_ville=' + encodeURIComponent(ANN.ville) + '&p_categorie=' + encodeURIComponent(ANN.categorie) + '&p_page=' + ANN.page;
+    if (!c) $('ann-compte').textContent = 'Chargement…';
+    NB.lirePublic(q).then(function (d) {
+      if (defaut) NB.ecrire(cleAnnuaire(), { t: Date.now(), d: d });
+      dessinerAnnuaire(d, suite);
+    }).catch(function () { $('ann-compte').textContent = 'Annuaire indisponible pour le moment.'; });
+  }
+  function dessinerAnnuaire(d, ajouter) {
+    if (!d || d.actif === false) { $('annuaire').hidden = true; return; }
+    if (!ajouter) {
+      var sv = $('ann-ville'), garde = ANN.ville;
+      if (!ANN.ville) {                                                  // villes : liste rafraîchie tant qu'aucune n'est choisie
+        while (sv.options.length > 1) sv.remove(1);
+        (d.villes || []).forEach(function (v) { sv.appendChild(el('option', { value: v.ville, text: v.ville + ' (' + v.n + ')' })); });
+      }
+      sv.value = garde;
+      var zc = $('ann-categories'); zc.textContent = '';
+      [{ categorie: '', n: null }].concat(d.categories || []).forEach(function (c) {
+        var b = el('button', { type: 'button', 'class': 'ann-puce' + (ANN.categorie === c.categorie ? ' active' : ''), 'aria-pressed': String(ANN.categorie === c.categorie), text: c.categorie || 'Toutes' });
+        b.onclick = function () { ANN.categorie = c.categorie; chargerAnnuaire(false); };
+        zc.appendChild(b);
+      });
+      $('ann-grille').textContent = '';
+    }
+    var g = $('ann-grille'), frag = document.createDocumentFragment();
+    (d.boutiques || []).forEach(function (b) {
+      var img = NB.urlImage(b.image), logo = NB.urlImage(b.logo);
+      var visuel = el('span', { 'class': 'ann-visuel', style: 'background:' + (/^#[0-9a-f]{6}$/i.test(b.couleur) ? b.couleur : '#2563eb') });
+      if (img) visuel.appendChild(el('img', { src: img, alt: '', loading: 'lazy', decoding: 'async', width: 400, height: 300 }));
+      var marque = el('span', { 'class': 'ann-logo' });
+      if (logo) marque.appendChild(el('img', { src: logo, alt: '', loading: 'lazy', width: 40, height: 40 })); else marque.textContent = (b.nom || '?').charAt(0).toUpperCase();
+      frag.appendChild(el('a', { 'class': 'ann-carte', href: cheminBase() + '?vendeur=' + encodeURIComponent(b.slug) }, [visuel,
+        el('span', { 'class': 'ann-corps' }, [marque, el('span', { 'class': 'ann-texte' }, [
+          el('strong', { text: b.nom }), el('small', { text: [b.categorie, b.ville].filter(Boolean).join(' · ') }),
+          el('small', { text: b.nb_produits + ' produit' + (b.nb_produits > 1 ? 's' : '') })])])]));
+    });
+    g.appendChild(frag);
+    var vus = g.children.length;
+    $('ann-compte').textContent = d.total ? d.total + ' boutique' + (d.total > 1 ? 's' : '') : 'Aucune boutique ne correspond à votre recherche.';
+    $('ann-plus').hidden = vus >= (d.total || 0);
   }
   /** Boutique introuvable, suspendue, expirée ou pas encore validée : message clair, jamais de produits */
   function afficherIndisponible(d) {

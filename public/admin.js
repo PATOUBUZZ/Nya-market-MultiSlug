@@ -68,6 +68,8 @@
     var lv = LIB_VERIF[v.verification]; if (lv) p.push(badge(lv[0], lv[1]));
     var la = LIB_ACCES[e.acces]; if (la) p.push(badge(la[0] + (e.acces === 'essai' || e.acces === 'abonne' ? ' · ' + e.jours_restants + ' j' : ''), la[1]));
     if (v.suspendu) p.push(badge('Suspendue', 'badge-refuse'));
+    if (v.doublons && v.doublons.length) p.push(badge('⚠️ Pièce en double', 'badge-refuse'));
+    if (v.push) p.push(badge('🔔 Notifications', 'badge-off'));
     if (v.paiement_en_attente) p.push(badge('Paiement à confirmer', 'badge-review'));
     if (v.messages_non_lus) p.push(badge(v.messages_non_lus + ' message(s)', 'badge-review'));
     if (v.type_boutique === 'auto') p.push(badge('Véhicules', 'badge-off'));
@@ -85,6 +87,7 @@
       case 'abonnes': return e.acces === 'abonne';
       case 'expires': return e.acces === 'expire';
       case 'suspendus': return v.suspendu;
+      case 'doublons': return !!(v.doublons && v.doublons.length);
       default: return true;
     }
   }
@@ -103,7 +106,7 @@
     rpc('est_admin').then(function (ok) {
       if (!ok) { $('refus-email').textContent = (session.user && session.user.email) || ''; vue('vue-refus'); return; }
       vue('admin');
-      return chargerTableau().then(function () { effacerDocuments(); demarrerSuivi(); });
+      return chargerTableau().then(function () { effacerDocuments(); demarrerSuivi(); suivreAncre(); });
     }).catch(function (e) { vue('vue-connexion'); erreur('login-error', msg(e)); }).then(function () { occupe(false); cacherLoader(); });
   }
   function connexion() {
@@ -134,7 +137,8 @@
         ['a_verifier', 'Identités à vérifier', 'a_verifier', true], ['paiements_en_attente', 'Paiements à confirmer', 'paiements', true],
         ['messages_non_lus', 'Messages non lus', 'messages', true], ['en_ligne', 'Boutiques en ligne', 'en_ligne'], ['total', 'Vendeurs inscrits', ''],
         ['essai', 'En essai', 'essai'], ['abonnes', 'Abonnés', 'abonnes'], ['expires', 'Expirés', 'expires'], ['suspendus', 'Suspendus', 'suspendus'],
-        ['produits', 'Produits publiés', null], ['clics_commander', 'Clics « Commander »', null], ['nouveaux_7j', 'Nouveaux (7 jours)', null]
+        ['produits', 'Produits publiés', null], ['clics_commander', 'Clics « Commander »', null], ['nouveaux_7j', 'Nouveaux (7 jours)', null],
+        ['doublons', 'Pièces en double', 'doublons', true]
       ];
       var z = $('kpis'); z.textContent = '';
       cases.forEach(function (c) {
@@ -148,6 +152,8 @@
       });
       compteur('nb-a-verifier', t.a_verifier); compteur('nb-paiements', t.paiements_en_attente); compteur('nb-messages', t.messages_non_lus);
       document.title = (t.a_verifier + t.paiements_en_attente + t.messages_non_lus ? '(' + (t.a_verifier + t.paiements_en_attente + t.messages_non_lus) + ') ' : '') + 'Administration';
+      invitationPush(t);
+      rpc('admin_usage').then(dessinerUsage).catch(function () { $('usage').textContent = 'Usage indisponible (exécutez SQL/9).'; });
       return Promise.all([chargerVendeurs(true), listePaiements('en_attente', 10)]).then(function (r) {
         var zv = $('tb-verifier'); zv.textContent = '';
         var av = (A.vendeurs || []).filter(function (v) { return v.verification === 'en_attente'; }).slice(0, 8);
@@ -233,7 +239,12 @@
     var id_ = v.identite;
     if (!id_) si.appendChild(el('p', { 'class': 'text-sm text-slate-500', text: 'Aucun document envoyé.' }));
     else {
-      si.appendChild(el('p', { 'class': 'text-sm text-slate-600', text: id_.piece_type + ' · envoyé le ' + date(id_.envoye_le, true) + (id_.supprime_le ? ' · documents effacés le ' + date(id_.supprime_le) : '') }));
+      si.appendChild(el('p', { 'class': 'text-sm text-slate-600', text: id_.piece_type + (id_.piece_fin ? ' n° …' + id_.piece_fin : '') + ' · envoyé le ' + date(id_.envoye_le, true) + (id_.supprime_le ? ' · documents effacés le ' + date(id_.supprime_le) : '') }));
+      if (v.doublons && v.doublons.length) {
+        var al = el('div', { 'class': 'alerte alerte-rouge mt-2' }, [el('strong', { text: '⚠️ Même pièce d’identité que : ' }), el('span', { text: v.doublons.map(function (o) { return o.nom + ' (?vendeur=' + o.slug + ')'; }).join(', ') + '. Comparez les selfies ; l’essai gratuit n’a pas été accordé à la boutique la plus récente.' })]);
+        v.doublons.forEach(function (o) { var b = el('button', { type: 'button', text: 'Voir ' + o.nom }); b.onclick = function () { dessinerFiche(o.id); }; al.appendChild(el('div', {}, [b])); });
+        si.appendChild(al);
+      }
       if (v.verification === 'refusee' && v.motif_refus) si.appendChild(el('p', { 'class': 'text-sm text-red-700', text: 'Refusé : ' + v.motif_refus }));
       if (id_.piece_chemin || id_.selfie_chemin) {
         var docs = el('div', { 'class': 'docs mt-2' });
@@ -351,7 +362,8 @@
       rpc('admin_fichiers_vendeur', { p_vendeur: v.id }).then(function (f) {
         var p1 = f.images && f.images.length ? sb.storage.from('boutique-images').remove(f.images) : Promise.resolve();
         var p2 = f.identites && f.identites.length ? sb.storage.from('identites').remove(f.identites) : Promise.resolve();
-        return Promise.all([p1, p2]);
+        var p3 = NB.photos.r2 ? NB.photos.appel('DELETE', '', JSON.stringify({ prefixe: v.id + '/' }), 'application/json').catch(function () { }) : Promise.resolve();
+        return Promise.all([p1, p2, p3]);
       }).then(function () { return rpc('admin_supprimer_vendeur', { p_vendeur: v.id }); })
         .then(function () { fermer('modal-vendeur'); toast('Vendeur supprimé.'); return actualiserApres(null); })
         .catch(function (e) { toast(msg(e)); }).then(function () { occupe(false); });
@@ -454,7 +466,8 @@
   /* ═════════════════════════════ RÉGLAGES + FORMULES ═════════════════════════════ */
   function chargerReglages() {
     var p = (A.tableau && A.tableau.plateforme) || {};
-    $('r-nom').value = p.nom || ''; $('r-inscriptions').checked = p.inscriptions_ouvertes !== false;
+    $('r-nom').value = p.nom || ''; $('r-inscriptions').checked = p.inscriptions_ouvertes !== false; $('r-annuaire').checked = p.annuaire_actif !== false;
+    dessinerPush(); dessinerR2();
     Array.prototype.forEach.call(document.querySelectorAll('input[name="r-publication"]'), function (r) { r.checked = r.value === p.publication; });
     $('r-essai').value = p.essai_jours; $('r-max').value = p.max_produits_defaut; $('r-docs').value = p.docs_conservation_jours;
     $('r-pnum').value = p.paiement_numero || ''; $('r-pnom').value = p.paiement_nom || ''; $('r-pinst').value = p.paiement_instructions || ''; $('r-support').value = p.whatsapp_support || '';
@@ -464,7 +477,7 @@
   function enregistrerReglages(ev) {
     ev.preventDefault(); erreur('reglages-error', '');
     var entier = function (id, min, max) { var n = parseInt($(id).value, 10); return n >= min && n <= max ? n : NaN; };
-    var d = { nom: $('r-nom').value.trim(), publication: (document.querySelector('input[name="r-publication"]:checked') || {}).value, inscriptions_ouvertes: $('r-inscriptions').checked,
+    var d = { nom: $('r-nom').value.trim(), publication: (document.querySelector('input[name="r-publication"]:checked') || {}).value, inscriptions_ouvertes: $('r-inscriptions').checked, annuaire_actif: $('r-annuaire').checked,
               essai_jours: entier('r-essai', 0, 365), max_produits_defaut: entier('r-max', 1, 5000), docs_conservation_jours: entier('r-docs', 0, 3650),
               paiement_numero: NB.chiffres($('r-pnum').value), paiement_nom: $('r-pnom').value.trim(), paiement_instructions: $('r-pinst').value.trim(), whatsapp_support: NB.chiffres($('r-support').value) };
     if (d.nom.length < 2) return erreur('reglages-error', 'Indiquez le nom de la plateforme.');
@@ -504,6 +517,142 @@
     return el('div', { 'class': 'formule-ed' }, [nom.bloc, prix.bloc, duree.bloc, max.bloc, desc.bloc, bas]);
   }
 
+  /* ═════════════════════════════ USAGE (limites gratuites) ═════════════════════════════ */
+  function octets(n) { n = Number(n) || 0; return n >= 1073741824 ? (n / 1073741824).toFixed(2).replace('.', ',') + ' Go' : n >= 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' Mo' : Math.round(n / 1024) + ' Ko'; }
+  function barreUsage(titre, valeur, limite, note) {
+    var pct = Math.min(100, Math.round(valeur / limite * 100)), coul = pct >= 90 ? 'acces-rouge' : pct >= 70 ? 'acces-orange' : 'acces-vert';
+    return el('div', {}, [
+      el('div', { 'class': 'flex justify-between gap-2' }, [el('strong', { text: titre }), el('span', { 'class': 'text-slate-600', text: octets(valeur) + ' / ' + octets(limite) + ' (' + pct + ' %)' })]),
+      el('div', { 'class': 'h-2.5 rounded-full bg-slate-100 overflow-hidden mt-1', role: 'progressbar', 'aria-valuenow': pct, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-label': titre },
+        [el('div', { 'class': 'h-full rounded-full ' + coul, style: 'width:' + pct + '%' })]),
+      note ? el('p', { 'class': 'text-xs text-slate-500 mt-0.5', text: note }) : null]);
+  }
+  function dessinerUsage(u) {
+    var z = $('usage'); z.textContent = '';
+    var r2 = (u.photos_r2 || 0) * 110 * 1024 + (u.miniatures_r2 || 0) * 25 * 1024;
+    z.appendChild(barreUsage('Base de données Supabase', u.base_octets, 500 * 1048576, 'Limite du plan gratuit : 500 Mo.'));
+    z.appendChild(barreUsage('Fichiers chez Supabase', (u.supabase_photos_octets || 0) + (u.identites_octets || 0), 1073741824,
+      'Photos encore chez Supabase : ' + nb(u.photos_supabase) + ' · documents d’identité : ' + octets(u.identites_octets) + '. Limite : 1 Go.'));
+    z.appendChild(barreUsage('Photos sur Cloudflare R2 (estimation)', r2, 10 * 1073741824, nb(u.photos_r2) + ' photos + ' + nb(u.miniatures_r2) + ' miniatures. Limite gratuite : 10 Go ; téléchargements illimités.'));
+    z.appendChild(el('p', { 'class': 'text-xs text-slate-500', text: nb(u.vendeurs) + ' vendeurs · ' + nb(u.produits) + ' produits · ' + nb(u.push) + ' téléphone(s) abonné(s) aux notifications. Trafic Supabase : voir Supabase > Usage (5 Go par mois, photos R2 non comptées).' }));
+  }
+
+  /* ═════════════════════════════ NOTIFICATIONS PUSH ═════════════════════════════ */
+  function clePushPlateforme() { var p = (A.tableau && A.tableau.plateforme) || {}; return p.push_configure && p.vapid_public ? p.vapid_public : ''; }
+  function invitationPush(t) {
+    var z = $('push-invite'), cle = clePushPlateforme();
+    if (!cle || t.push_admin || !NB.push || !NB.push.supporte() || Notification.permission === 'denied') { z.classList.add('hidden'); return; }
+    z.textContent = ''; z.classList.remove('hidden');
+    z.appendChild(el('strong', { text: '🔔 Recevez les alertes sur ce téléphone' }));
+    z.appendChild(el('span', { text: 'Nouveaux messages, documents à vérifier, paiements à confirmer : même navigateur fermé.' }));
+    var b = el('button', { type: 'button', text: 'Activer' }); b.onclick = function () { basculerPushAdmin(); };
+    z.appendChild(el('div', {}, [b]));
+  }
+  function dessinerPush() {
+    var p = (A.tableau && A.tableau.plateforme) || {};
+    $('push-url').value = $('push-url').value || (cfg.supabaseUrl.replace(/\/+$/, '') + '/functions/v1/notifier-push');
+    $('push-statut').textContent = p.push_configure
+      ? '✅ Configurées. Les vendeurs peuvent les activer depuis leur cloche 🔔.'
+      : 'Pas encore configurées : les vendeurs ne voient que la cloche dans leur espace.';
+    if (NB.push && clePushPlateforme()) NB.push.etat(clePushPlateforme()).then(function (e) { $('btn-push-admin-txt').textContent = e === 'actif' ? 'Désactiver sur ce téléphone' : 'Activer sur ce téléphone'; $('btn-push-admin').dataset.etat = e; });
+  }
+  function b64url(buf) { var s = String.fromCharCode.apply(null, new Uint8Array(buf)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+  /** Génère la paire de clés VAPID DANS CE NAVIGATEUR : la clé privée n'est envoyée nulle part, vous la copiez dans les secrets Supabase */
+  function genererPush() {
+    var url = $('push-url').value.trim();
+    if (!/^https:\/\/\S+\/functions\/v1\/[a-z0-9_-]+$/i.test(url)) return toast('Adresse invalide : https://VOTRE-PROJET.supabase.co/functions/v1/notifier-push');
+    if (A.tableau.plateforme.push_configure && !window.confirm('Des clés existent déjà. En générer de nouvelles obligera chaque téléphone à réactiver les notifications. Continuer ?')) return;
+    var secret = b64url(crypto.getRandomValues(new Uint8Array(32))), jwk, pub;
+    crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']).then(function (k) {
+      return Promise.all([crypto.subtle.exportKey('jwk', k.privateKey), crypto.subtle.exportKey('raw', k.publicKey)]);
+    }).then(function (r) {
+      jwk = JSON.stringify({ kty: 'EC', crv: 'P-256', x: r[0].x, y: r[0].y, d: r[0].d }); pub = b64url(r[1]);
+      return executer(rpc('admin_configurer_push', { p_url: url, p_secret: secret, p_vapid_public: pub }), 'Configuration enregistrée ✓', function () { return chargerTableau(); });
+    }).then(function () {
+      var z = $('push-secrets'); z.textContent = ''; z.classList.remove('hidden');
+      z.appendChild(el('p', { 'class': 'font-bold', text: '⚠️ Copiez ces 2 secrets MAINTENANT dans Supabase > Edge Functions > Secrets (ils ne seront plus affichés) :' }));
+      [['PUSH_SECRET', secret], ['VAPID_JWK', jwk]].forEach(function (s) {
+        var c = el('button', { type: 'button', 'class': 'prod-act prod-hide', text: 'Copier' });
+        c.onclick = function () { (navigator.clipboard ? navigator.clipboard.writeText(s[1]) : Promise.reject()).then(function () { toast(s[0] + ' copié ✓'); }, function () { toast('Copie impossible : sélectionnez le texte.'); }); };
+        z.appendChild(el('div', {}, [el('strong', { text: s[0] }), el('code', { 'class': 'block break-all bg-white rounded-lg p-2 my-1 text-xs', text: s[1] }), c]));
+      });
+      dessinerPush();
+    }).catch(function (e) { toast(msg(e)); });
+  }
+  function basculerPushAdmin() {
+    var cle = clePushPlateforme(); if (!cle) return toast('Configurez d’abord les notifications (Réglages).');
+    var actif = $('btn-push-admin').dataset.etat === 'actif';
+    (actif ? NB.push.desactiver() : NB.push.activer(cle)).then(function (e) {
+      toast(e === 'actif' ? 'Notifications activées sur ce téléphone ✓' : 'Notifications désactivées sur ce téléphone.');
+      return chargerTableau();
+    }).catch(function (e) { toast(msg(e)); }).then(dessinerPush);
+  }
+  function testerPush() {
+    rpc('admin_test_push').then(function (n) { toast(n ? 'Test envoyé à ' + n + ' téléphone(s) : la notification arrive dans quelques secondes.' : 'Aucun téléphone abonné : touchez d’abord « Activer sur ce téléphone ».'); })
+      .catch(function (e) { toast(msg(e)); });
+  }
+
+  /* ═════════════════════════════ PHOTOS R2 : transfert + changement d'adresse ═════════════════════════════ */
+  function dessinerR2() {
+    $('r2-statut').textContent = NB.photos.r2
+      ? '✅ Les nouvelles photos sont envoyées sur R2 : ' + NB.photos.r2
+      : 'R2 pas encore configuré : les photos vont chez Supabase. Renseignez « photos.r2Url » dans config.js (voir le guide).';
+    $('btn-r2-transferer').disabled = !NB.photos.r2;
+    if (NB.photos.r2) $('r2-ancien').placeholder = 'Ancienne : ' + NB.photos.r2;
+  }
+  function estSupabase(u) { return /\/storage\/v1\/object\/public\//.test(String(u || '')); }
+  function transfererPhotos() {
+    if (!NB.photos.r2) return;
+    if (!window.confirm('Copier toutes les photos encore chez Supabase vers R2, puis les effacer de Supabase ? (Cela peut prendre quelques minutes ; gardez cette page ouverte.)')) return;
+    var p = $('r2-progression'), anciens = [], faits = 0, echecs = 0, total = 0;
+    function copier(u, vendeur, dossier) {
+      if (!estSupabase(u)) return Promise.resolve(u);
+      return NB.photos.appel('POST', '?copier=1', JSON.stringify({ source: u, vendeur_id: vendeur, dossier: dossier }), 'application/json')
+        .then(function (d) { anciens.push(u); faits++; p.textContent = 'Transfert : ' + faits + ' / ' + total + ' photos…'; return d.url; }, function () { echecs++; return u; });
+    }
+    function suite(liste, f) { return liste.reduce(function (pr, x) { return pr.then(function () { return f(x); }); }, Promise.resolve()); }
+    p.textContent = 'Recherche des photos…';
+    rpc('admin_photos_supabase').then(function (d) {
+      d.produits.forEach(function (x) { total += x.images.filter(estSupabase).length + x.miniatures.filter(estSupabase).length; });
+      d.vendeurs.forEach(function (x) { total += [x.logo_url, x.header_image_url].filter(estSupabase).length; });
+      total += d.slides.length;
+      if (!total) { p.textContent = '✅ Aucune photo à transférer : tout est déjà sur R2.'; return; }
+      return suite(d.produits, function (x) {
+        return Promise.all(x.images.map(function (u) { return copier(u, x.vendeur_id, 'produits'); })).then(function (im) {
+          return Promise.all(x.miniatures.map(function (u) { return copier(u, x.vendeur_id, 'miniatures'); })).then(function (mi) { return rpc('admin_photos_produit', { p_id: x.id, p_images: im, p_miniatures: mi }); });
+        });
+      }).then(function () {
+        return suite(d.vendeurs, function (x) {
+          return Promise.all([x.logo_url ? copier(x.logo_url, x.id, 'logo') : null, x.header_image_url ? copier(x.header_image_url, x.id, 'header') : null])
+            .then(function (r) { return rpc('admin_photos_vendeur', { p_id: x.id, p_logo: r[0], p_header: r[1] }); });
+        });
+      }).then(function () {
+        return suite(d.slides, function (x) { return copier(x.image_url, x.vendeur_id, 'promo').then(function (u) { return rpc('admin_photos_slide', { p_vendeur: x.vendeur_id, p_rang: x.rang, p_url: u }); }); });
+      }).then(function () {
+        var chemins = anciens.map(function (u) { return NB.cheminImage(u, 'boutique-images'); }).filter(Boolean), lots = [];
+        for (var i = 0; i < chemins.length; i += 100) lots.push(chemins.slice(i, i + 100));
+        return suite(lots, function (l) { return sb.storage.from('boutique-images').remove(l); });
+      }).then(function () {
+        p.textContent = '✅ ' + faits + ' photo(s) transférée(s) vers R2' + (echecs ? ', ' + echecs + ' en échec (relancez le transfert)' : '') + '. L’espace Supabase est libéré.';
+        return chargerTableau();
+      });
+    }).catch(function (e) { p.textContent = 'Transfert interrompu : ' + msg(e) + ' (relancez : les photos déjà transférées sont gardées).'; });
+  }
+  function changerDomaine() {
+    var a = $('r2-ancien').value.trim(), n = $('r2-nouveau').value.trim();
+    if (!/^https:\/\//i.test(a) || !/^https:\/\//i.test(n)) return toast('Indiquez les deux adresses (https://…).');
+    if (!window.confirm('Remplacer « ' + a + ' » par « ' + n + ' » dans toutes les photos de la base ?')) return;
+    executer(rpc('admin_changer_domaine_photos', { p_ancien: a, p_nouveau: n }), null, function (k) { toast(k + ' ligne(s) mise(s) à jour ✓'); });
+  }
+
+  /** Lien d'une notification push : admin.html#messages / #paiements / #vendeurs */
+  function suivreAncre() {
+    var a = location.hash.replace('#', '');
+    if (['vendeurs', 'paiements', 'messages', 'reglages', 'journal'].indexOf(a) < 0 || $('onglets').classList.contains('hidden')) return;
+    try { history.replaceState(null, '', location.pathname); } catch (e) { /* sans gravité */ }
+    changerOnglet(a);
+  }
+
   /* ═════════════════════════════ JOURNAL ═════════════════════════════ */
   var LIB_ACTIONS = { verification_validee: 'Identité validée', verification_refusee: 'Documents refusés', suspension: 'Boutique suspendue', reactivation: 'Boutique réactivée',
     limite: 'Limite de produits', limite_tous: 'Limite de tous les vendeurs', essai: 'Essai modifié', abonnement: 'Abonnement', paiement_refuse: 'Paiement refusé',
@@ -525,6 +674,10 @@
   function init() {
     if (!window.supabase || !NB.configOk()) { vue('vue-connexion'); cacherLoader(); erreur('login-error', 'Configuration manquante : renseignez supabaseUrl et supabaseKey dans config.js.'); $('btn-google').disabled = true; return; }
     sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
+    NB.sb = sb;                       // partagé avec shared.js (photos R2) et push.js (notifications)
+    window.addEventListener('hashchange', suivreAncre);
+    $('btn-push-generer').onclick = genererPush; $('btn-push-admin').onclick = basculerPushAdmin; $('btn-push-test').onclick = testerPush;
+    $('btn-r2-transferer').onclick = transfererPhotos; $('btn-r2-domaine').onclick = changerDomaine;
     $('plateforme-nom').textContent = cfg.plateforme.nom;
     $('btn-google').onclick = connexion; $('btn-logout').onclick = deconnexion; $('btn-refus-sortir').onclick = deconnexion;
     Array.prototype.forEach.call(document.querySelectorAll('.onglet'), function (b) { b.onclick = function () { changerOnglet(b.getAttribute('data-onglet')); }; });

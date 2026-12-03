@@ -78,24 +78,18 @@
     if (court.length > MAX) return erreur('header-error', 'La petite description fait ' + MAX + ' caractères maximum.');
     occupe(btn, true);
     var nouvelle = null, ancienne = H.url, urlFinale = H.retire ? null : (H.url || null);
-    var etape = H.nouveau ? sb().storage.from(BUCKET).upload(NB.vendeurId + '/' + DOSSIER + '/' + uuid() + '.' + H.nouveau.ext, H.nouveau.blob, { contentType: H.nouveau.type, cacheControl: '31536000', upsert: false })
-      .then(function (r) {
-        if (r.error) throw r.error;
-        var chemin = r.data && r.data.path;
-        nouvelle = sb().storage.from(BUCKET).getPublicUrl(chemin).data.publicUrl; urlFinale = nouvelle;
-      }) : Promise.resolve();
+    var etape = H.nouveau ? NB.photos.envoyer(DOSSIER, H.nouveau).then(function (r) { nouvelle = r.url; urlFinale = nouvelle; }) : Promise.resolve();   // R2 ou Supabase
     etape.then(function () {
       return sb().from('vendeurs').update({ description_courte: court, header_image_url: urlFinale }).eq('id', NB.vendeurId).select().single();
     }).then(function (r) {
       if (r.error) throw r.error;
-      var vieux = (H.nouveau || H.retire) && ancienne ? NB.cheminImage(ancienne, BUCKET) : null;
+      var vieux = (H.nouveau || H.retire) && ancienne ? ancienne : null;
       if (NB.invaliderCacheVendeur) NB.invaliderCacheVendeur();
-      return (vieux ? sb().storage.from(BUCKET).remove([vieux]).catch(function () { }) : Promise.resolve()).then(function () { return charger(); });
+      return (vieux ? NB.photos.supprimer([vieux]) : Promise.resolve()).then(function () { return charger(); });
     }).then(function () {
       toast('En-tête enregistré ✓ Visible sur le site d’ici ' + cfg.cacheMinutes + ' min environ.');
     }).catch(function (e) {
-      var chemin = nouvelle && NB.cheminImage(nouvelle, BUCKET);
-      if (chemin) sb().storage.from(BUCKET).remove([chemin]).catch(function () { });   // image envoyée pour rien : on la retire
+      if (nouvelle) NB.photos.supprimer([nouvelle]);   // image envoyée pour rien : on la retire
       erreur('header-error', 'Échec : ' + messageErreur(e));
     }).then(function () { occupe(btn, false); });
   }
