@@ -57,7 +57,8 @@
   }
   /** Envoie le message au bon commercial (choix du client, ou tirage au sort mémorisé) */
   function envoyer(texte) {
-    NB.compterCommande();                 // statistique « Commander » du vendeur (n'attend rien)
+    var cour = NB.app && NB.app.etat && NB.app.etat.courant;
+    NB.compterCommande(cour ? [cour.id] : null);   // statistique « Commander » du vendeur, par véhicule (n'attend rien)
     var l = commerciaux();
     if (!l.length) { NB.app.toast('Le vendeur n’a pas encore renseigné son numéro WhatsApp.'); return; }
     if (l.length === 1) return ouvrirWhatsApp(l[0].num, texte);

@@ -355,3 +355,35 @@ main { padding: calc(var(--top-h) + 12px) 12px 28px; max-width: 760px; margin: 0
 /* ═══════════ Retour à l'espace vendeur (propriétaire connecté seulement) ═══════════ */
 .retour-espace { position: fixed; left: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); z-index: 60; display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border-radius: 999px; background: #0B1F4D; color: #fff; font-weight: 700; font-size: .88rem; text-decoration: none; box-shadow: 0 8px 24px rgba(11,31,77,.35); }
 .retour-espace[hidden] { display: none; }
+
+/* ═══════════ Accueil : liens rapides, « Notre vision », FAQ, bienvenue ═══════════ */
+.acc-liens { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 16px; margin-top: 16px; font-size: .88rem; }
+.acc-liens a { color: var(--brand-dark); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.acc-vision, .acc-faq { margin-top: 34px; scroll-margin-top: calc(var(--top-h) + 12px); }
+.annuaire { scroll-margin-top: calc(var(--top-h) + 12px); }
+.acc-vision h2, .acc-faq h2 { margin: 0 0 8px; color: var(--ink); font-size: 1.35rem; line-height: 1.25; }
+.vision-texte { margin: 0; font-size: 1.02rem; line-height: 1.6; color: var(--text); max-width: 62ch; }
+.vision-points { list-style: none; margin: 18px 0 0; padding: 0; display: grid; gap: 14px; }
+.vision-points li { display: grid; gap: 3px; padding: 2px 0 2px 16px; border-left: 3px solid var(--brand); }
+.vision-points strong { color: var(--ink); font-size: .98rem; }
+.vision-points span { font-size: .92rem; line-height: 1.55; color: var(--muted); max-width: 62ch; }
+.faq-onglets { display: inline-flex; gap: 4px; padding: 4px; margin: 4px 0 12px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); }
+.faq-onglets button { min-height: 40px; padding: 0 18px; border: 0; border-radius: 999px; background: none; font: inherit; font-weight: 700; font-size: .9rem; color: var(--muted); cursor: pointer; }
+.faq-onglets button.active { background: var(--brand); color: #fff; }
+.faq-liste { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; }
+.faq-item + .faq-item { border-top: 1px solid var(--line); }
+.faq-item summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 52px; padding: 12px 16px; color: var(--ink); font-weight: 700; font-size: .95rem; }
+.faq-item summary::-webkit-details-marker { display: none; }
+.faq-item summary::after { content: '+'; flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand-dark); font-size: 1.1rem; font-weight: 800; transition: transform .2s; }
+.faq-item[open] summary::after { content: '−'; }
+.faq-item p { margin: 0; padding: 0 16px 16px; font-size: .92rem; line-height: 1.6; color: var(--text); max-width: 68ch; }
+.acc-faq .acc-cta { margin-top: 18px; }
+.bienvenue-box { text-align: center; padding: 26px 20px 18px; }
+.bienvenue-box h2 { margin: 0; color: var(--ink); font-size: 1.35rem; line-height: 1.25; }
+.bienvenue-box p { margin: 10px auto 0; max-width: 40ch; line-height: 1.55; }
+.bv-actions { display: grid; gap: 8px; margin-top: 20px; }
+.bv-actions .btn { text-decoration: none; justify-content: center; }
+.bv-fermer { margin-top: 10px; min-height: 44px; padding: 0 12px; border: 0; background: none; font: inherit; font-size: .88rem; font-weight: 600; color: var(--muted); cursor: pointer; }
+.badge-verifie { display: inline-flex; vertical-align: -2px; margin-left: 5px; color: var(--wa); }
+.shop-verifie { color: var(--wa-dark); font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .faq-item summary::after { transition: none; } }

@@ -81,7 +81,7 @@
   }
 
   /* ───────────────────────────── Chargement des données ───────────────────────────── */
-  /** OPTIMISATION : 1 seule requête pour toute la boutique (SQL/8 → boutique_publique), partagée avec promo.js. */
+  /** OPTIMISATION : 1 seule requête pour toute la boutique (SQL/mises-a-jour/8 → boutique_publique), partagée avec promo.js. */
   function telecharger() {
     return NB.catalogueComplet().then(function (d) {
       if (d.etat !== 'ok') return { t: Date.now(), etat: d.etat, nom: d.nom || '', couleur: d.couleur };
@@ -119,6 +119,7 @@
   function appliquerBoutique(b) {
     var nom = b.nom || 'Boutique';
     $('brand-name').textContent = nom;
+    if (b.verifie) $('brand-name').appendChild(el('span', { 'class': 'badge-verifie', title: 'Vendeur vérifié', role: 'img', 'aria-label': 'Vendeur vérifié' }, [NB.icon('verifie', 16)]));
     logo($('brand-logo'), b);
     document.title = nom;
     var og = document.querySelector('meta[property="og:title"]'); if (og) og.setAttribute('content', nom);
@@ -182,6 +183,7 @@
     tete.appendChild(el('h2', { text: b.nom || 'Boutique' }));
     pied.appendChild(tete);
     if (b.description) pied.appendChild(el('p', { 'class': 'shop-desc', text: b.description }));
+    if (b.verifie) pied.appendChild(el('div', { 'class': 'shop-row shop-verifie' }, [NB.icon('verifie', 18), el('span', { text: 'Vendeur vérifié : identité contrôlée par ' + ((cfg.plateforme && cfg.plateforme.nom) || 'la plateforme') })]));
     if (b.proprietaire) pied.appendChild(el('div', { 'class': 'shop-row' }, [NB.icon('user', 18), el('span', { text: 'Propriétaire : ' + b.proprietaire })]));
     var lieu = [b.localisation, b.ville].filter(Boolean).join(', ');
     if (lieu) pied.appendChild(el('div', { 'class': 'shop-row' }, [NB.icon('pin', 18), el('span', { text: lieu })]));
@@ -400,6 +402,7 @@
     if (!p) { afficherVueGrille(pousser); return; }
     if (etat.vue === 'grille') etat.scrollGrille = window.pageYOffset;
     construireDetail(p);
+    if (!etat.proprio) NB.compterClic(id);                    // bilan des clics du vendeur (ses propres visites ne comptent pas)
     etat.vue = 'detail';
     $('grid-view').hidden = true; $('detail-view').hidden = false; $('all-btn').hidden = false;
     document.title = p.nom + ' · ' + (etat.boutique.nom || 'Boutique');
@@ -498,7 +501,7 @@
     lignes.push('', 'Paiement à la livraison.');
 
     var url = 'https://wa.me/' + num + '?text=' + encodeURIComponent(lignes.join('\n'));
-    NB.compterCommande();                                     // statistique du vendeur (n'attend rien, ne bloque jamais)
+    NB.compterCommande(etat.panier.map(function (i) { return i.id; }));   // statistique du vendeur, par produit (n'attend rien, ne bloque jamais)
     var w = window.open(url, '_blank');                       // (pas de « noopener » ici : il ferait renvoyer null même quand la fenêtre s'ouvre)
     if (w) { try { w.opener = null; } catch (err) { /* sans gravité */ } }
     else location.href = url;                                 // fenêtre bloquée : on ouvre dans le même onglet
@@ -556,6 +559,7 @@
   function afficherDonnees(d) {
     NB.appliquerCouleur(d.boutique && d.boutique.couleur);
     // Retour à l'espace : visible seulement par le propriétaire connecté (ou l'administrateur), jamais par les clients
+    etat.proprio = !!(d.proprietaire || d.admin);
     var re = $('retour-espace');
     if (re) { re.hidden = !(d.proprietaire || d.admin); re.setAttribute('href', cheminBase() + (d.proprietaire ? 'vendeur.html' : 'admin.html')); re.textContent = d.proprietaire ? '← Mon espace vendeur' : '← Administration'; }
     $('cart-btn').hidden = !!NB.estAuto;
@@ -638,7 +642,66 @@
     $('acc-titre').textContent = P.nom; $('acc-slogan').textContent = P.slogan;
     acc.hidden = false; mesurerHaut();
     preparerAnnuaire();
+    preparerTextes();
   }
+
+  /* ───────────────────────────── ACCUEIL : étapes, « Notre vision », FAQ, fenêtre de bienvenue ─────────────────────────────
+     Textes par défaut tout de suite (aucune attente), puis ceux de l'administrateur : 1 petite lecture, gardée 1 h. */
+  var TXT = { faq: 'acheteurs', bienvenueFaite: false };
+  function cleTextes() { return cfg.cleCacheBase + '_accueil'; }
+  function preparerTextes() {
+    var c = NB.lire(cleTextes());
+    dessinerTextes(c && c.d);
+    setTimeout(function () { proposerBienvenue(); }, 1200);
+    if (c && Date.now() - (c.t || 0) < 3600000) return;
+    NB.lirePublic('rpc/accueil_textes').then(function (d) {
+      NB.ecrire(cleTextes(), { t: Date.now(), d: d }); dessinerTextes(d);
+    }).catch(function () { /* base sans le script 11 : textes par défaut */ });
+  }
+  function dessinerTextes(serveur) {
+    var T = NB.textesAccueil(serveur), R = T.remplir;
+    TXT.T = T;
+    // Étapes : création immédiate, vérification plus tard
+    var et = $('acc-etapes-2');
+    if (et) {
+      et.firstElementChild.textContent = 'Ajoutez vos produits et partagez votre lien';
+      et.lastElementChild.textContent = 'Votre boutique est en ligne tout de suite. Vos clients commandent sur votre WhatsApp.';
+      var e3 = $('acc-etapes-3');
+      e3.firstElementChild.textContent = R('Vérifiez votre boutique au {annonce}e jour');
+      e3.lastElementChild.textContent = R('Une photo de votre pièce et un selfie : {bonus} jours d’essai offerts en plus et le badge « Vendeur vérifié ».');
+    }
+    $('acc-note').textContent = R('Connexion avec votre compte Google, sans mot de passe. {essai} jours gratuits, sans pièce d’identité au départ.');
+    // Vision
+    $('vision-titre').textContent = R(T.vision_titre); $('vision-texte').textContent = R(T.vision_texte);
+    var vp = $('vision-points'); vp.textContent = '';
+    T.points.slice(0, 6).forEach(function (p) { vp.appendChild(el('li', {}, [el('strong', { text: R(p.titre) }), el('span', { text: R(p.texte) })])); });
+    $('acc-vision').hidden = false;
+    dessinerFaq();
+  }
+  function dessinerFaq() {
+    var T = TXT.T, R = T.remplir, l = $('faq-liste'); l.textContent = '';
+    var publics = {}; T.faq.forEach(function (f) { publics[f.public === 'vendeurs' ? 'vendeurs' : 'acheteurs'] = true; });
+    if (!publics[TXT.faq]) TXT.faq = publics.acheteurs ? 'acheteurs' : 'vendeurs';
+    Array.prototype.forEach.call(document.querySelectorAll('#faq-onglets [data-public]'), function (b) {
+      var oui = b.dataset.public === TXT.faq; b.setAttribute('aria-selected', String(oui)); b.classList.toggle('active', oui);
+      b.hidden = !publics[b.dataset.public];
+    });
+    T.faq.filter(function (f) { return (f.public === 'vendeurs' ? 'vendeurs' : 'acheteurs') === TXT.faq; }).forEach(function (f) {
+      l.appendChild(el('details', { 'class': 'faq-item' }, [el('summary', { text: R(f.q) }), el('p', { text: R(f.r) })]));
+    });
+    $('acc-faq').hidden = !T.faq.length;
+  }
+  /** Fenêtre de bienvenue : 1re visite seulement, jamais sur une boutique, jamais deux fois */
+  function proposerBienvenue() {
+    if (TXT.bienvenueFaite || $('accueil').hidden || NB.lire('nb_bienvenue_vue')) return;
+    var T = TXT.T, b = T && T.bienvenue; if (!b || b.actif === false) return;
+    TXT.bienvenueFaite = true;
+    $('bv-titre').textContent = T.remplir(b.titre); $('bv-texte').textContent = T.remplir(b.texte);
+    var m = $('bienvenue'); m.hidden = false; document.body.style.overflow = 'hidden';
+    NB.ecrire('nb_bienvenue_vue', Date.now());
+    setTimeout(function () { $('bv-decouvrir').focus(); }, 30);
+  }
+  function fermerBienvenue() { $('bienvenue').hidden = true; document.body.style.overflow = ''; }
 
   /* ───────────────────────────── ANNUAIRE DES BOUTIQUES (page d'accueil) ─────────────────────────────
      OPTIMISATION : chargé seulement quand la section arrive à l'écran ; 1 requête (rpc annuaire) par recherche ;
@@ -694,7 +757,8 @@
       if (logo) marque.appendChild(el('img', { src: logo, alt: '', loading: 'lazy', width: 40, height: 40 })); else marque.textContent = (b.nom || '?').charAt(0).toUpperCase();
       frag.appendChild(el('a', { 'class': 'ann-carte', href: cheminBase() + '?vendeur=' + encodeURIComponent(b.slug) }, [visuel,
         el('span', { 'class': 'ann-corps' }, [marque, el('span', { 'class': 'ann-texte' }, [
-          el('strong', { text: b.nom }), el('small', { text: [b.categorie, b.ville].filter(Boolean).join(' · ') }),
+          el('strong', {}, [b.nom, b.verifie ? el('span', { 'class': 'badge-verifie', title: 'Vendeur vérifié', role: 'img', 'aria-label': 'Vendeur vérifié' }, [NB.icon('verifie', 14)]) : null]),
+          el('small', { text: [b.categorie, b.ville].filter(Boolean).join(' · ') }),
           el('small', { text: b.nb_produits + ' produit' + (b.nb_produits > 1 ? 's' : '') })])])]));
     });
     g.appendChild(frag);
@@ -768,6 +832,10 @@
         else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); }
       }
     });
+    $('bienvenue').addEventListener('click', function (e) { if (e.target.hasAttribute('data-bv-fermer')) fermerBienvenue(); });
+    $('bv-decouvrir').addEventListener('click', function (e) { e.preventDefault(); fermerBienvenue(); var a = $('annuaire'); if (a && !a.hidden) a.scrollIntoView({ behavior: 'smooth' }); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('bienvenue').hidden) fermerBienvenue(); });
+    Array.prototype.forEach.call(document.querySelectorAll('#faq-onglets [data-public]'), function (b) { b.onclick = function () { TXT.faq = b.dataset.public; dessinerFaq(); }; });
     $('order-form').addEventListener('submit', envoyerCommande);
     $('all-btn').onclick = function () { afficherVueGrille(true); };
     $('brand-link').addEventListener('click', function (e) { if (e.metaKey || e.ctrlKey) return; e.preventDefault(); if (etat.vue === 'detail') afficherVueGrille(true); else window.scrollTo({ top: 0, behavior: 'smooth' }); });

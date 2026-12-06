@@ -33,9 +33,9 @@
       } }
     };
   </script>
-  <link rel="stylesheet" href="vendeur.css?v=2026-12-03">
+  <link rel="stylesheet" href="vendeur.css?v=2026-12-05">
   <!-- AJOUT : styles des sections « Bannière promo » et « Réseaux sociaux » (n'altère pas vendeur.css) -->
-  <link rel="stylesheet" href="vendeur-promo.css?v=2026-12-03">
+  <link rel="stylesheet" href="vendeur-promo.css?v=2026-12-05">
 </head>
 
 <body class="bg-slate-50 text-slate-900 font-sans antialiased">
@@ -122,8 +122,7 @@
     <!-- ===== VUE 2 bis : INSCRIPTION (compte Google sans boutique) — piloté par vendeur-compte.js ===== -->
     <section id="view-inscription" class="hidden">
       <div class="rounded-3xl bg-white border border-slate-200 shadow-xl p-6">
-        <p class="text-xs font-bold text-brand uppercase tracking-wide">Étape 1 sur 2</p>
-        <h2 class="text-xl font-extrabold text-brand-navy mt-1">Créez votre boutique</h2>
+        <h2 class="text-xl font-extrabold text-brand-navy">Créez votre boutique</h2>
         <p class="text-sm text-slate-600 mt-1">Connecté avec <strong id="insc-email" class="break-all"></strong>. Vous pourrez tout modifier ensuite.</p>
         <form id="form-inscription" class="space-y-4 mt-5" novalidate>
           <div>
@@ -161,9 +160,10 @@
     <!-- ===== VUE 2 ter : VÉRIFICATION D'IDENTITÉ (pièce + selfie) — piloté par vendeur-compte.js ===== -->
     <section id="view-verification" class="hidden">
       <div class="rounded-3xl bg-white border border-slate-200 shadow-xl p-6">
-        <p class="text-xs font-bold text-brand uppercase tracking-wide">Étape 2 sur 2</p>
-        <h2 class="text-xl font-extrabold text-brand-navy mt-1">Vérifiez votre identité</h2>
-        <p class="text-sm text-slate-600 mt-1">Pour protéger les clients, chaque vendeur montre une pièce d'identité et un selfie. Ces photos sont privées : seul l'administrateur les voit.</p>
+        <button id="btn-verif-plus-tard" type="button" class="hidden mb-3 text-sm font-bold text-brand"><i class="fas fa-arrow-left mr-1"></i> Retour au tableau de bord</button>
+        <h2 class="text-xl font-extrabold text-brand-navy">Vérifiez votre boutique</h2>
+        <div id="verif-contexte" class="hidden mt-3 rounded-2xl p-4 text-sm" role="status"></div>
+        <p class="text-sm text-slate-600 mt-3">Pour protéger les clients, chaque vendeur montre une pièce d'identité et un selfie. Ces photos sont privées : seul l'administrateur les voit.</p>
         <div id="verif-refus" class="hidden mt-4 rounded-2xl bg-red-50 border border-red-200 p-4 text-sm text-red-800"></div>
 
         <div class="mt-5">
@@ -281,11 +281,25 @@
         </div>
       </div>
 
+      <!-- Bilan des clics (si l'administrateur l'a activé) — vendeur-compte.js -->
+      <section id="carte-clics" class="hidden mt-4 rounded-3xl bg-white border border-slate-200 shadow-md p-5" aria-labelledby="clics-titre">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <h3 id="clics-titre" class="font-extrabold text-brand-navy flex items-center gap-2"><i class="fas fa-chart-bar text-deal"></i> Bilan des clics</h3>
+          <div class="clics-periodes" role="group" aria-label="Période">
+            <button type="button" data-jours="7">7 jours</button><button type="button" data-jours="30" class="actif">30 jours</button><button type="button" data-jours="0">Tout</button>
+          </div>
+        </div>
+        <p id="clics-resume" class="mt-2 text-sm text-slate-600"></p>
+        <ol id="clics-liste" class="mt-3 space-y-2"></ol>
+        <button id="btn-clics-plus" type="button" class="hidden mt-2 text-sm font-bold text-brand">Voir tous les produits</button>
+        <p class="mt-3 text-xs text-slate-500">Un clic = un visiteur qui ouvre la fiche du produit (compté une fois toutes les 6 h par visiteur ; vos propres visites ne comptent pas). « Commandes » = envois de commande sur WhatsApp.</p>
+      </section>
+
       <!-- Liste des produits -->
       <h3 class="mt-7 mb-3 font-extrabold text-brand-navy flex items-center gap-2">
         <i class="fas fa-box-open text-deal"></i> Mes produits
       </h3>
-      <!-- OPTIMISATION : visible seulement s'il reste des produits sans miniatures (et si SQL/6-performance.sql est exécuté) -->
+      <!-- OPTIMISATION : visible seulement s'il reste des produits sans miniatures (et si SQL/mises-a-jour/6-performance.sql est exécuté) -->
       <div id="mini-box" class="hidden mb-3 rounded-2xl border border-blue-200 bg-blue-50 p-4">
         <p class="text-sm text-slate-700"><i class="fas fa-bolt text-brand mr-1"></i>
           <strong id="mini-count">0 produit</strong> sans miniatures : votre site télécharge leurs grandes photos dans la grille.
@@ -578,6 +592,17 @@
   </div>
 
   <!-- ===== MODALE : NOTIFICATIONS (cloche) ===== -->
+  <div id="modal-verif" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="mverif-titre">
+    <div class="modal-panel text-center">
+      <div class="mx-auto w-14 h-14 rounded-full bg-blue-50 text-brand grid place-items-center text-2xl"><i class="fas fa-id-card"></i></div>
+      <h2 id="mverif-titre" class="mt-3 text-lg font-extrabold text-brand-navy">Vérifiez votre boutique pour continuer</h2>
+      <p id="mverif-texte" class="mt-2 text-sm text-slate-600"></p>
+      <p id="mverif-delai" class="mt-3 inline-block rounded-full bg-orange-50 border border-orange-200 px-3 py-1 text-sm font-bold text-orange-700"></p>
+      <button id="btn-mverif-ok" type="button" class="btn-main mt-4"><i class="fas fa-shield-alt mr-2"></i> Vérifier maintenant (2 minutes)</button>
+      <button type="button" data-fermer="modal-verif" class="mt-2 w-full min-h-[44px] text-sm font-bold text-slate-500">Plus tard</button>
+    </div>
+  </div>
+
   <div id="modal-notifs" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="notifs-title">
     <div class="modal-panel">
       <button type="button" data-fermer="modal-notifs" class="absolute top-3 right-3 w-10 h-10 rounded-full bg-slate-100 text-slate-600 active:scale-90" aria-label="Fermer"><i class="fas fa-times"></i></button>
@@ -687,13 +712,13 @@
   <!-- OPTIMISATION : ?v=… = numéro de version (voir l'explication dans index.html). Changez-le ici ET dans index.html
        à chaque modification d'un fichier .js ou .css. config.js n'en a pas besoin (jamais gardé en cache). -->
   <script src="config.js"></script>
-  <script src="shared.js?v=2026-12-03"></script>
-  <script src="protection.js?v=2026-12-03"></script>
-  <script src="vendeur.js?v=2026-12-03"></script>
-  <script src="push.js?v=2026-12-03"></script>
-  <script src="vendeur-compte.js?v=2026-12-03"></script>
-  <script src="vendeur-promo.js?v=2026-12-03"></script>
-  <script src="vendeur-header.js?v=2026-12-03"></script>
-  <script src="pwa.js?v=2026-12-03"></script>
+  <script src="shared.js?v=2026-12-05"></script>
+  <script src="protection.js?v=2026-12-05"></script>
+  <script src="vendeur.js?v=2026-12-05"></script>
+  <script src="push.js?v=2026-12-05"></script>
+  <script src="vendeur-compte.js?v=2026-12-05"></script>
+  <script src="vendeur-promo.js?v=2026-12-05"></script>
+  <script src="vendeur-header.js?v=2026-12-05"></script>
+  <script src="pwa.js?v=2026-12-05"></script>
 </body>
 </html>

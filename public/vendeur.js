@@ -12,7 +12,7 @@
    • Photos : ≤ 120 Ko → envoyées telles quelles ; > 120 Ko → WebP ≤ 130 Ko, meilleure qualité possible.
    • OPTIMISATION : pour chaque photo, une MINIATURE (≈ 400 px, ≈ 20-35 Ko) est aussi créée et envoyée (dossier « miniatures/ »).
      Le site s'en sert pour la grille, le panier et les vignettes → environ 5 fois moins de données à télécharger.
-     Nécessite SQL/6-performance.sql ; sans lui, tout fonctionne comme avant (pas de miniature).
+     Nécessite SQL/mises-a-jour/6-performance.sql ; sans lui, tout fonctionne comme avant (pas de miniature).
      Produits déjà en ligne : bouton « Générer les miniatures » au-dessus de la liste.
    • Bande défilante : ajouter / modifier / réordonner / masquer / supprimer (table « annonces », 10 maximum).
    • Informations : nom, propriétaire, description, WhatsApp, ville, localisation (table « boutique »).
@@ -36,7 +36,7 @@
 
   var sb = null;
   var S = { session: null, boutique: {}, produits: [], annonces: [], photos: [], editId: null, editAnn: null, chargeUne: false, dernierRefresh: 0,
-            miniOk: false };   // miniOk : la colonne produits.miniatures existe (SQL/6 exécuté)
+            miniOk: false };   // miniOk : la colonne produits.miniatures existe (SQL/mises-a-jour/6 exécuté)
 
   /* ───────────────────────────── Utilitaires ───────────────────────────── */
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -76,11 +76,11 @@
     if (/vendeurs_whatsapp_unique|duplicate key.*whatsapp/i.test(m)) return 'Ce numéro WhatsApp est déjà utilisé par une autre boutique.';
     if (/plus_infos/i.test(m)) return '« Plus d’informations » : 60 mots maximum.';
     if (/ancien_prix/i.test(m)) return 'Le prix promotionnel doit être inférieur au prix normal.';
-    if (/images/i.test(m) && /check|violat/i.test(m)) return 'Il faut entre 1 et ' + MAX_PHOTOS + ' photos valides' + (MAX_PHOTOS > 4 ? ' (plus de 4 photos : exécutez d’abord SQL/7-mode-auto.sql).' : '.');
-    if (/attributs|statut|vendu_le/i.test(m) && /column|schema|42703|PGRST204/i.test(m)) return 'Mode auto : base à mettre à jour. Exécutez SQL/7-mode-auto.sql dans Supabase (SQL Editor), puis rechargez.';
-    if (/miniatures/i.test(m)) return 'Base à mettre à jour : exécutez SQL/6-performance.sql dans Supabase (SQL Editor), puis rechargez.';
+    if (/images/i.test(m) && /check|violat/i.test(m)) return 'Il faut entre 1 et ' + MAX_PHOTOS + ' photos valides' + (MAX_PHOTOS > 4 ? ' (plus de 4 photos : exécutez d’abord SQL/mises-a-jour/7-mode-auto.sql).' : '.');
+    if (/attributs|statut|vendu_le/i.test(m) && /column|schema|42703|PGRST204/i.test(m)) return 'Mode auto : base à mettre à jour. Exécutez SQL/mises-a-jour/7-mode-auto.sql dans Supabase (SQL Editor), puis rechargez.';
+    if (/miniatures/i.test(m)) return 'Base à mettre à jour : exécutez SQL/mises-a-jour/6-performance.sql dans Supabase (SQL Editor), puis rechargez.';
     if (/whatsapp/i.test(m)) return 'Numéro WhatsApp invalide (8 à 15 chiffres, sans + ni espaces).';
-    if (/column .*does not exist|42703|42P01|relation .*does not exist/i.test(m)) return 'Base à mettre à jour : exécutez SQL/5-header-personnalise.sql dans Supabase (SQL Editor), puis rechargez.';
+    if (/column .*does not exist|42703|42P01|relation .*does not exist/i.test(m)) return 'Base à mettre à jour : exécutez SQL/mises-a-jour/5-header-personnalise.sql dans Supabase (SQL Editor), puis rechargez.';
     if (/Failed to fetch|NetworkError|network/i.test(m)) return 'Connexion impossible. Vérifiez votre réseau et réessayez.';
     if (/Payload too large|exceeded the maximum|too large/i.test(m)) return 'Photo trop lourde.';
     return m;
@@ -268,7 +268,11 @@
     }
     NB.vendeurId = c.vendeur.id;
     S.boutique = Object.assign({}, S.boutique, c.vendeur);
-    if (c.vendeur.verification === 'a_fournir' || c.vendeur.verification === 'refusee') { vue('verification'); NB.compte.preparerVerification(c); return; }
+    // Vérification progressive : documents demandés au 10e jour ; écran de vérification OBLIGATOIRE seulement si refusés ou délai dépassé.
+    var e = c.etat || {}, progressif = 'verif_bloquee' in e;          // (ancienne base sans le script 11 : documents dès l'inscription)
+    if (c.vendeur.verification === 'refusee' || e.verif_bloquee || (!progressif && c.vendeur.verification === 'a_fournir')) {
+      vue('verification'); NB.compte.preparerVerification(c, true); return;
+    }
     return preparerAuto(c.vendeur).then(chargerTout).then(function () { vue('dashboard'); NB.compte.afficherTableau(c); majContacts(); });
   }
   NB.routerCompte = router;
@@ -296,7 +300,7 @@
       sb.from('produits').select('*').eq('vendeur_id', id).order('ordre', { ascending: true }).order('cree_le', { ascending: false }),
       sb.from('annonces').select('*').eq('vendeur_id', id).order('ordre', { ascending: true }).order('cree_le', { ascending: true })
     ]).then(function (r) {
-      S.miniOk = true;                                            // (colonne « miniatures » : SQL/6, prérequis de SQL/8)
+      S.miniOk = true;                                            // (colonne « miniatures » : SQL/mises-a-jour/6, prérequis de SQL/mises-a-jour/8)
       for (var i = 0; i < 3; i++) if (r[i].error) throw r[i].error;
       S.boutique = r[0].data || {}; S.produits = r[1].data || []; S.annonces = r[2].data || [];
       S.chargeUne = true;
@@ -608,7 +612,7 @@
         return envoyerFichier('produits', ph).then(function (r) { urls.push(r.url); envoyes.push(r.url); });
       });
     }, Promise.resolve()).then(function () {
-      // 1 bis) OPTIMISATION : miniatures (si SQL/6 est exécuté). Un échec ici n'empêche JAMAIS d'enregistrer le produit :
+      // 1 bis) OPTIMISATION : miniatures (si SQL/mises-a-jour/6 est exécuté). Un échec ici n'empêche JAMAIS d'enregistrer le produit :
       //        il sera simplement affiché avec ses grandes photos, comme avant.
       if (!S.miniOk) return;
       occupeBtn(btn, true, 'Création des miniatures…');
@@ -743,6 +747,7 @@
       sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
     }
     NB.sb = sb;       // AJOUT : partage le client Supabase (même session) avec vendeur-promo.js, vendeur-header.js et vendeur-compte.js
+    NB.vueVendeur = vue;
     NB.outils = { toast: toast, occupe: occupe, occupeBtn: occupeBtn, erreur: erreur, ouvrirModal: ouvrirModal, fermerModal: fermerModal,
                   messageErreur: messageErreur, esc: esc, uuid: uuid, chargerTout: chargerTout, dessinerTout: function () { dessinerTout(); }, decoder: decoder, versBlob: versBlob, copierTexte: copierTexte };
 

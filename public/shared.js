@@ -158,7 +158,7 @@
     });
   }
 
-  /* ── OPTIMISATION : boutique complète en UNE requête (fonction SQL boutique_publique(slug), script SQL/8-multi-vendeurs.sql)
+  /* ── OPTIMISATION : boutique complète en UNE requête (fonction SQL boutique_publique(slug), script SQL/mises-a-jour/8-multi-vendeurs.sql)
      • Une seule requête pour app.js ET promo.js : la promesse est partagée, aucun 2e appel.
      • Requête GET : elle peut être servie par les caches intermédiaires du réseau.
      • Réponse : { etat: 'ok', boutique, produits, annonces, slides } — ou { etat: 'suspendue' | 'expiree' | 'introuvable'… }. */
@@ -178,15 +178,74 @@
   /** Permet de relancer un téléchargement (bouton « Réessayer », rafraîchissement en arrière-plan) */
   function oublierCatalogue() { promesseCatalogue = null; }
 
-  /** Statistique « Commander » du vendeur (1 petite requête, n'attend aucune réponse, ne bloque jamais la commande) */
-  function compterCommande() {
+  /** Petite écriture publique (statistiques) : n'attend rien, ne bloque jamais le visiteur */
+  function ecrirePublic(rpc, corps) {
+    var h = { apikey: cfg.supabaseKey, 'Content-Type': 'application/json' };
+    if (/^eyJ/.test(cfg.supabaseKey)) h.Authorization = 'Bearer ' + cfg.supabaseKey;
+    return fetch(cfg.supabaseUrl.replace(/\/+$/, '') + '/rest/v1/rpc/' + rpc, { method: 'POST', keepalive: true, body: JSON.stringify(corps), headers: h });
+  }
+  /** Statistique « Commander » : +1 pour la boutique et, si on les connaît, +1 pour chaque produit commandé */
+  function compterCommande(ids) {
     if (!SLUG || NEON || !configOk()) return;
+    ids = (ids || []).filter(function (x) { return /^[0-9a-f-]{36}$/i.test(x); }).slice(0, 50);
+    function ancien() { return ecrirePublic('compter_commande', { p_slug: SLUG }); }
     try {
-      var h = { apikey: cfg.supabaseKey, 'Content-Type': 'application/json' };
-      if (/^eyJ/.test(cfg.supabaseKey)) h.Authorization = 'Bearer ' + cfg.supabaseKey;
-      fetch(cfg.supabaseUrl.replace(/\/+$/, '') + '/rest/v1/rpc/compter_commande', { method: 'POST', keepalive: true, body: JSON.stringify({ p_slug: SLUG }), headers: h })
+      (ids.length ? ecrirePublic('compter_commande_produits', { p_produits: ids }).then(function (r) { if (r.status === 404) return ancien(); }) : ancien())
         .catch(function () { });
     } catch (e) { /* sans gravité */ }
+  }
+  /** Bilan des clics : ouverture d'une fiche produit, comptée UNE fois par produit et par visiteur toutes les 6 h
+      (un visiteur qui rafraîchit la page 10 fois ne compte qu'une fois). */
+  var GARDE_CLIC = 6 * 3600000;
+  function compterClic(id) {
+    if (!id || NEON || !configOk() || !/^[0-9a-f-]{36}$/i.test(id)) return;
+    if (/bot|crawl|spider|facebookexternalhit|whatsapp|preview/i.test(navigator.userAgent || '')) return;
+    var cle = 'nb_clics_vus', vus = lire(cle) || {}, maintenant = Date.now();
+    if (vus[id] && maintenant - vus[id] < GARDE_CLIC) return;
+    vus[id] = maintenant;
+    var ids = Object.keys(vus);
+    if (ids.length > 300) ids.sort(function (a, b) { return vus[a] - vus[b]; }).slice(0, ids.length - 300).forEach(function (k) { delete vus[k]; });
+    ecrire(cle, vus);
+    try { ecrirePublic('compter_clic', { p_produit: id }).catch(function () { }); } catch (e) { /* sans gravité */ }
+  }
+
+  /* ── Page d'accueil de la plateforme : textes PAR DÉFAUT (remplacés par ceux saisis dans admin.html > Page d'accueil).
+        Repères remplacés automatiquement : {nom} = nom de la plateforme, {essai} = jours d'essai, {bonus} = jours offerts
+        après vérification, {annonce} = jour de la vérification. ── */
+  var ACCUEIL_DEFAUT = {
+    vision_titre: 'Pourquoi {nom} ?',
+    vision_texte: 'Nous voulons que chaque commerçant du Bénin, de la vendeuse de pagnes au vendeur de voitures, ait sa propre boutique en ligne en quelques minutes, et que chaque client puisse acheter en confiance, directement sur WhatsApp.',
+    points: [
+      { titre: 'Des vendeurs vérifiés', texte: 'Chaque vendeur montre sa pièce d’identité et un selfie à notre équipe. Une personne, un numéro WhatsApp : une seule boutique.' },
+      { titre: 'Vous parlez au vendeur, sans intermédiaire', texte: 'Votre commande arrive directement sur le WhatsApp du vendeur. Vous convenez ensemble de la livraison et du paiement, souvent à la livraison.' },
+      { titre: 'Rapide, même avec peu de réseau', texte: 'Des pages légères qui s’ouvrent vite sur tous les téléphones, et un lien facile à partager sur WhatsApp, Facebook ou TikTok.' }
+    ],
+    faq: [
+      { public: 'acheteurs', q: 'Comment passer une commande ?', r: 'Ouvrez un produit et touchez « Commander », ou ajoutez plusieurs articles au panier. Indiquez votre nom et votre quartier : votre commande s’ouvre dans WhatsApp, prête à être envoyée au vendeur.' },
+      { public: 'acheteurs', q: 'Faut-il créer un compte pour acheter ?', r: 'Non. Aucun compte, aucun mot de passe : il suffit d’avoir WhatsApp.' },
+      { public: 'acheteurs', q: 'Dois-je payer en ligne ?', r: 'Non. {nom} ne prend aucun paiement et ne garde aucune donnée bancaire. Vous réglez directement avec le vendeur ; le paiement à la livraison est le plus sûr quand c’est possible.' },
+      { public: 'acheteurs', q: 'Comment savoir si un vendeur est sérieux ?', r: 'Le badge « ✔ Vendeur vérifié » signifie que notre équipe a contrôlé son identité. Regardez aussi ses photos, et posez-lui vos questions sur WhatsApp avant de commander : un vendeur sérieux répond volontiers.' },
+      { public: 'acheteurs', q: 'Et si j’ai un problème avec un vendeur ?', r: 'Parlez-en d’abord avec lui sur WhatsApp. Si rien ne s’arrange, signalez-le-nous : une boutique qui ne respecte pas ses clients peut être suspendue.' },
+      { public: 'vendeurs', q: 'Combien ça coûte ?', r: 'Vous commencez gratuitement : {essai} jours d’essai, puis {bonus} jours de plus dès que vous vérifiez votre boutique. Ensuite, un abonnement au mois, au trimestre ou à l’année, payé par Mobile Money. Sans engagement : vous arrêtez quand vous voulez.' },
+      { public: 'vendeurs', q: 'Il me faut un ordinateur ou un site ?', r: 'Non. Tout se fait depuis votre téléphone : photos, prix, description, partage. Votre boutique est prête dès l’inscription, avec votre propre lien.' },
+      { public: 'vendeurs', q: 'Pourquoi vérifier mon identité ?', r: 'Pour que les clients vous fassent confiance. Au {annonce}e jour, vous envoyez une photo de votre pièce (CIP, CNI…) et un selfie : 2 minutes, et seule notre équipe les voit. En échange, {bonus} jours d’essai en plus et le badge « Vendeur vérifié ».' },
+      { public: 'vendeurs', q: 'Comment les clients vont-ils me trouver ?', r: 'Partagez le lien de votre boutique dans vos statuts et groupes WhatsApp, sur Facebook ou TikTok : chaque produit a même son propre lien avec photo. Votre boutique apparaît aussi dans l’annuaire de {nom}.' },
+      { public: 'vendeurs', q: 'Je vends des véhicules, c’est possible ?', r: 'Oui. Choisissez « Véhicules » à l’inscription : vous aurez une fiche adaptée (fiche technique, jusqu’à 12 photos, demande d’essai ou de visite).' },
+      { public: 'vendeurs', q: 'Que se passe-t-il à la fin de l’essai ?', r: 'Votre boutique est simplement masquée : vos produits sont conservés. Dès que vous vous abonnez, elle revient en ligne telle quelle.' }
+    ],
+    bienvenue: { actif: true, titre: 'Bienvenue sur {nom} 👋', texte: 'Découvrez les boutiques de nos vendeurs vérifiés et commandez directement sur WhatsApp. Vous êtes commerçant ? Créez votre boutique gratuitement en quelques minutes.' }
+  };
+  /** Textes de l'accueil : ceux de l'administrateur s'ils existent, sinon ceux par défaut (listes vides = par défaut) */
+  function textesAccueil(serveur) {
+    var a = (serveur && serveur.accueil) || {}, d = ACCUEIL_DEFAUT, r = {};
+    Object.keys(d).forEach(function (k) {
+      var v = a[k];
+      r[k] = (Array.isArray(d[k]) ? (Array.isArray(v) && v.length ? v : d[k]) : (k === 'bienvenue' ? Object.assign({}, d.bienvenue, v || {}) : (typeof v === 'string' && v.trim() ? v : d[k])));
+    });
+    var vals = { nom: (serveur && serveur.nom) || (cfg.plateforme && cfg.plateforme.nom) || 'notre plateforme', essai: (serveur && serveur.essai_jours) || 14,
+                 bonus: serveur && serveur.essai_bonus_jours != null ? serveur.essai_bonus_jours : 14, annonce: (serveur && serveur.kyc_annonce_jours) || 10 };
+    r.remplir = function (t) { return String(t || '').replace(/\{(nom|essai|bonus|annonce)\}/g, function (_, k) { return vals[k]; }); };
+    return r;
   }
 
   /** OPTIMISATION : miniature n°k d'un produit (≈ 400 px) si elle existe, sinon la grande photo. */
@@ -208,6 +267,7 @@
 
   // ── Icônes (SVG fixes, écrites ici : jamais construites à partir de données saisies par un utilisateur)
   var ICONES = {
+    verifie: '<path d="M12 3l7 3v5c0 4.5-3 8.4-7 10-4-1.6-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
     cart: '<circle cx="9" cy="20" r="1.6"/><circle cx="18" cy="20" r="1.6"/><path d="M2 3h3l2.4 12.2a1 1 0 0 0 1 .8h9.2a1 1 0 0 0 1-.8L20.5 8H6"/>',
     share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 10.5l6.8-4M8.6 13.5l6.8 4"/>',
     grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
@@ -395,7 +455,7 @@
   window.NB = {
     cfg: cfg, neon: NEON, api: API, configOk: configOk, lirePublic: lirePublic, cheminImage: cheminImage, icon: icon, el: el, prix: prix, urlImage: urlImage, logoUrl: logoUrl, urlLien: urlLien,
     logoPlateforme: logoPlateforme, slugValide: slugValide, resoudreVendeur: resoudreVendeur, slug: function () { return SLUG; }, codeLien: CODE_V,
-    compterCommande: compterCommande, activerAuto: activerAuto, feuille: feuille,
+    compterCommande: compterCommande, compterClic: compterClic, ACCUEIL_DEFAUT: ACCUEIL_DEFAUT, textesAccueil: textesAccueil, activerAuto: activerAuto, feuille: feuille,
     photos: { envoyer: envoyerPhoto, supprimer: supprimerPhotos, r2: R2, cleR2: cleR2, appel: appelPhotos },
     chiffres: chiffres, nbMots: nbMots, appliquerCouleur: appliquerCouleur, appliquerTheme: appliquerTheme,
     lire: lire, ecrire: ecrire, effacer: effacer,

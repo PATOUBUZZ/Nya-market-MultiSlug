@@ -15,8 +15,8 @@
       colors: { brand: { DEFAULT: '#2563EB', hi: '#007BFF', navy: '#0B1F4D' }, deal: { DEFAULT: '#F97316', soft: '#FFEDD5' }, ok: '#10B981' }
     } } };
   </script>
-  <link rel="stylesheet" href="vendeur.css?v=2026-12-03">
-  <link rel="stylesheet" href="admin.css?v=2026-12-03">
+  <link rel="stylesheet" href="vendeur.css?v=2026-12-05">
+  <link rel="stylesheet" href="admin.css?v=2026-12-05">
 </head>
 <body class="bg-slate-50 text-slate-900 font-sans antialiased">
 
@@ -52,7 +52,7 @@
       <div class="rounded-3xl bg-white border border-slate-200 shadow-xl p-7 text-center">
         <div class="mx-auto w-14 h-14 rounded-2xl bg-blue-50 text-brand flex items-center justify-center text-2xl mb-4"><i class="fas fa-user-shield"></i></div>
         <h1 class="text-xl font-extrabold text-brand-navy">Espace administrateur</h1>
-        <p class="mt-2 text-sm text-slate-600">Réservé aux Gmail inscrits comme administrateurs (fichier SQL/2).</p>
+        <p class="mt-2 text-sm text-slate-600">Réservé aux Gmail inscrits comme administrateurs (fichier SQL/outils/administrateurs.sql).</p>
         <button id="btn-google" type="button" class="btn-main mt-5"><i class="fab fa-google mr-2"></i> Continuer avec Gmail</button>
         <p id="login-error" class="form-error hidden mt-4" role="alert"></p>
       </div>
@@ -94,6 +94,7 @@
           <option value="">Tous les vendeurs</option>
           <option value="a_verifier">Identité à vérifier</option>
           <option value="sans_documents">Sans documents</option>
+          <option value="verif_retard">Vérification en retard (bloquées)</option>
           <option value="refuses">Documents refusés</option>
           <option value="en_ligne">En ligne</option>
           <option value="essai">En essai</option>
@@ -146,13 +147,22 @@
         <div><label class="field-label" for="r-nom">Nom de la plateforme</label><input id="r-nom" class="field" type="text" maxlength="60"></div>
         <fieldset>
           <legend class="field-label">Publication des boutiques</legend>
-          <label class="choix-ligne"><input type="radio" name="r-publication" value="immediate"> <span><strong>Immédiate</strong> — la boutique est visible dès l'envoi de la pièce et du selfie. Vous vérifiez plus tard et suspendez si besoin.</span></label>
-          <label class="choix-ligne"><input type="radio" name="r-publication" value="validation"> <span><strong>Après validation</strong> — la boutique reste cachée tant que vous n'avez pas validé l'identité.</span></label>
+          <label class="choix-ligne"><input type="radio" name="r-publication" value="immediate"> <span><strong>Immédiate (recommandé)</strong> — la boutique est visible dès sa création ; le vendeur envoie sa pièce et son selfie au jour indiqué ci-dessous. Vous vérifiez ensuite et suspendez si besoin.</span></label>
+          <label class="choix-ligne"><input type="radio" name="r-publication" value="validation"> <span><strong>Après validation</strong> — la boutique reste cachée tant que vous n'avez pas validé l'identité (l'essai court quand même).</span></label>
         </fieldset>
         <label class="flex items-center gap-2 text-sm font-semibold"><input id="r-inscriptions" type="checkbox" class="w-5 h-5"> Inscriptions ouvertes (nouveaux vendeurs)</label>
         <label class="flex items-center gap-2 text-sm font-semibold"><input id="r-annuaire" type="checkbox" class="w-5 h-5"> Annuaire des boutiques sur la page d'accueil</label>
-        <div class="grid sm:grid-cols-3 gap-3">
-          <div><label class="field-label" for="r-essai">Essai gratuit (jours)</label><input id="r-essai" class="field" type="number" min="0" max="365" inputmode="numeric"><p class="text-xs text-slate-500 mt-1">Pour les nouveaux vendeurs.</p></div>
+        <fieldset class="rounded-2xl border border-slate-200 p-4">
+          <legend class="field-label px-1">Essai gratuit et vérification d'identité</legend>
+          <div class="grid sm:grid-cols-2 gap-3">
+            <div><label class="field-label" for="r-essai">Essai de départ (jours)</label><input id="r-essai" class="field" type="number" min="0" max="365" inputmode="numeric"><p class="text-xs text-slate-500 mt-1">Dès la création, sans document.</p></div>
+            <div><label class="field-label" for="r-bonus">Jours offerts après vérification</label><input id="r-bonus" class="field" type="number" min="0" max="365" inputmode="numeric"><p class="text-xs text-slate-500 mt-1">Une seule fois, jamais si la pièce a déjà servi.</p></div>
+            <div><label class="field-label" for="r-kyc-annonce">Vérification demandée au (jour)</label><input id="r-kyc-annonce" class="field" type="number" min="1" max="365" inputmode="numeric"><p class="text-xs text-slate-500 mt-1">Notification, bannière et fenêtre.</p></div>
+            <div><label class="field-label" for="r-kyc-delai">Délai pour l'envoyer (jours)</label><input id="r-kyc-delai" class="field" type="number" min="1" max="60" inputmode="numeric"><p class="text-xs text-slate-500 mt-1">Ensuite : boutique bloquée jusqu'à l'envoi.</p></div>
+          </div>
+          <p id="r-calendrier" class="text-sm text-slate-700 mt-3"></p>
+        </fieldset>
+        <div class="grid sm:grid-cols-2 gap-3">
           <div><label class="field-label" for="r-max">Limite de produits par défaut</label><input id="r-max" class="field" type="number" min="1" max="5000" inputmode="numeric"></div>
           <div><label class="field-label" for="r-docs">Effacer les documents après (jours)</label><input id="r-docs" class="field" type="number" min="0" max="3650" inputmode="numeric"><p class="text-xs text-slate-500 mt-1">Après la validation. 0 = garder.</p></div>
         </div>
@@ -162,8 +172,45 @@
         </div>
         <div><label class="field-label" for="r-pinst">Instructions de paiement (facultatif)</label><textarea id="r-pinst" class="field" rows="3" maxlength="600" placeholder="Ex : MTN MoMo ou Moov Money. Gardez le SMS de confirmation."></textarea></div>
         <div><label class="field-label" for="r-support">WhatsApp du support (bouton « Support » des vendeurs)</label><input id="r-support" class="field" type="tel" inputmode="tel" maxlength="20" placeholder="22961000000"></div>
+        <div class="rounded-2xl border border-slate-200 p-4">
+          <p class="field-label"><i class="fas fa-chart-bar"></i> Bilan des clics des vendeurs</p>
+          <label class="flex items-center gap-2 text-sm font-semibold"><input id="r-analytics" type="checkbox" class="w-5 h-5"> Activé d'office pour les nouvelles boutiques</label>
+          <p class="text-xs text-slate-500 mt-1">Les clics sont comptés pour toutes les boutiques ; le vendeur ne voit son bilan que si vous l'activez (ici, ou dans sa fiche).</p>
+          <div class="flex flex-wrap gap-2 mt-2">
+            <button id="btn-bilan-tous" type="button" class="prod-act prod-edit"><i class="fas fa-toggle-on"></i> Activer pour toutes les boutiques</button>
+            <button id="btn-bilan-aucun" type="button" class="prod-act prod-hide"><i class="fas fa-toggle-off"></i> Désactiver pour toutes</button>
+          </div>
+        </div>
         <p id="reglages-error" class="form-error hidden" role="alert"></p>
         <button id="btn-reglages" type="submit" class="btn-main"><i class="fas fa-check mr-2"></i> Enregistrer les réglages</button>
+      </form>
+
+      <!-- ═════ PAGE D'ACCUEIL : bienvenue, vision, FAQ ═════ -->
+      <form id="form-accueil" class="carte-a mt-6 space-y-4" novalidate>
+        <h2 class="titre-a"><i class="fas fa-house text-deal"></i> Page d'accueil</h2>
+        <p class="text-xs text-slate-500">Repères remplacés automatiquement : <code>{nom}</code> nom de la plateforme, <code>{essai}</code> jours d'essai, <code>{bonus}</code> jours offerts, <code>{annonce}</code> jour de la vérification.</p>
+        <fieldset class="rounded-2xl border border-slate-200 p-4 space-y-3">
+          <legend class="field-label px-1">Fenêtre de bienvenue (1re visite)</legend>
+          <label class="flex items-center gap-2 text-sm font-semibold"><input id="acc-bv-actif" type="checkbox" class="w-5 h-5"> Afficher la fenêtre de bienvenue</label>
+          <div><label class="field-label" for="acc-bv-titre">Titre</label><input id="acc-bv-titre" class="field" type="text" maxlength="80"></div>
+          <div><label class="field-label" for="acc-bv-texte">Texte</label><textarea id="acc-bv-texte" class="field" rows="3" maxlength="400"></textarea></div>
+        </fieldset>
+        <fieldset class="rounded-2xl border border-slate-200 p-4 space-y-3">
+          <legend class="field-label px-1">Notre vision</legend>
+          <div><label class="field-label" for="acc-vision-titre">Titre</label><input id="acc-vision-titre" class="field" type="text" maxlength="80"></div>
+          <div><label class="field-label" for="acc-vision-texte">Texte</label><textarea id="acc-vision-texte" class="field" rows="4" maxlength="700"></textarea></div>
+          <div id="acc-points" class="space-y-3"></div>
+        </fieldset>
+        <fieldset class="rounded-2xl border border-slate-200 p-4">
+          <legend class="field-label px-1">Questions fréquentes</legend>
+          <div id="acc-faq" class="space-y-3"></div>
+          <button id="btn-acc-faq-ajouter" type="button" class="prod-act prod-edit mt-3"><i class="fas fa-plus"></i> Ajouter une question</button>
+        </fieldset>
+        <p id="accueil-error" class="form-error hidden" role="alert"></p>
+        <div class="flex flex-wrap gap-2">
+          <button id="btn-accueil" type="submit" class="btn-main"><i class="fas fa-check mr-2"></i> Enregistrer la page d'accueil</button>
+          <button id="btn-accueil-defaut" type="button" class="prod-act prod-hide">Rétablir les textes par défaut</button>
+        </div>
       </form>
 
       <div class="carte-a mt-6">
@@ -214,6 +261,17 @@
           </div>
           <button id="btn-r2-domaine" type="button" class="prod-act prod-edit mt-2"><i class="fas fa-right-left"></i> Remplacer dans toute la base</button>
         </details>
+      </div>
+
+      <!-- ═════ NETTOYAGE DES FICHIERS ═════ -->
+      <div class="carte-a mt-6">
+        <h2 class="titre-a"><i class="fas fa-broom text-deal"></i> Nettoyage des fichiers</h2>
+        <p class="text-sm text-slate-700">Retrouve les photos et documents qui n'appartiennent plus à aucune boutique ni aucun produit (boutiques supprimées, photos remplacées, envois interrompus) et libère la place. Seuls les fichiers de plus d'un jour sont proposés.</p>
+        <div class="flex flex-wrap gap-2 mt-3">
+          <button id="btn-orph-chercher" type="button" class="prod-act prod-edit"><i class="fas fa-magnifying-glass"></i> Rechercher les fichiers inutiles</button>
+          <button id="btn-orph-supprimer" type="button" class="prod-act prod-del hidden"><i class="fas fa-trash"></i> <span id="btn-orph-supprimer-txt">Supprimer ces fichiers</span></button>
+        </div>
+        <p id="orph-resultat" class="text-sm text-slate-600 mt-2" aria-live="polite"></p>
       </div>
     </section>
 
@@ -282,9 +340,9 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
   <script src="config.js"></script>
-  <script src="shared.js?v=2026-12-03"></script>
-  <script src="push.js?v=2026-12-03"></script>
-  <script src="pwa.js?v=2026-12-03"></script>
-  <script src="admin.js?v=2026-12-03"></script>
+  <script src="shared.js?v=2026-12-05"></script>
+  <script src="push.js?v=2026-12-05"></script>
+  <script src="pwa.js?v=2026-12-05"></script>
+  <script src="admin.js?v=2026-12-05"></script>
 </body>
 </html>

@@ -204,3 +204,22 @@ textarea.field { min-height: 0; resize: vertical; }
 .formule small { display: block; color: #64748B; font-size: .75rem; }
 .formule .prix { font-weight: 800; color: #EA580C; white-space: nowrap; }
 .badge-admin { background: #FEE2E2; color: #B91C1C; }
+
+/* ── Vérification progressive : compte à rebours ── */
+.verif-compte { display: flex; align-items: center; gap: 12px; }
+.verif-compte b { font-size: 1.6rem; line-height: 1; font-weight: 900; font-variant-numeric: tabular-nums; }
+
+/* ── Bilan des clics ── */
+.clics-periodes { display: inline-flex; background: #F1F5F9; border-radius: 999px; padding: 3px; }
+.clics-periodes button { min-height: 34px; padding: 0 12px; border-radius: 999px; font-size: .8rem; font-weight: 700; color: #475569; }
+.clics-periodes button.actif { background: #fff; color: #0B1F4D; box-shadow: 0 1px 3px rgba(15,23,42,.12); }
+.clics-ligne { display: grid; grid-template-columns: 22px 40px 1fr auto; align-items: center; gap: 10px; }
+.clics-rang { font-size: .78rem; font-weight: 800; color: #94A3B8; text-align: right; font-variant-numeric: tabular-nums; }
+.clics-ligne img, .clics-ligne .clics-vide { width: 40px; height: 40px; border-radius: 10px; object-fit: cover; background: #F1F5F9; }
+.clics-nom { font-size: .88rem; font-weight: 700; color: #0F172A; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clics-barre { height: 6px; border-radius: 999px; background: #F1F5F9; margin-top: 5px; overflow: hidden; }
+.clics-barre span { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #60A5FA, #2563EB); }
+.clics-chiffres { text-align: right; font-variant-numeric: tabular-nums; }
+.clics-chiffres b { display: block; font-size: 1rem; font-weight: 900; color: #0B1F4D; }
+.clics-chiffres small { font-size: .72rem; color: #64748B; }
+.clics-masque { font-size: .7rem; font-weight: 700; color: #B45309; margin-left: 4px; }

@@ -16,7 +16,8 @@
   var NB = window.NB; if (!NB) return;
   var cfg = NB.cfg, $ = NB.$, el = NB.el;
   var DELAI_SUIVI = 120000;                          // 2 min entre deux vérifications (onglet affiché uniquement)
-  var C = { compte: null, timer: null, dernier: 0, flux: null, piece: null, selfie: null, formule: null, logo: undefined, nbNotifs: null };
+  var C = { compte: null, timer: null, dernier: 0, flux: null, piece: null, selfie: null, formule: null, logo: undefined, nbNotifs: null,
+            clicsJours: 30, clics: null, clicsTout: false };
 
   function sb() { return NB.sb; }
   function O() { return NB.outils; }
@@ -70,7 +71,9 @@
   function preparerInscription(c) {
     $('insc-email').textContent = c.email || '';
     var p = c.plateforme || {};
-    $('insc-essai').textContent = 'Essai gratuit de ' + (p.essai_jours || 14) + ' jours : il démarre à votre premier produit. Sans engagement.';
+    $('insc-essai').textContent = p.essai_bonus_jours != null
+      ? 'Essai gratuit de ' + (p.essai_jours || 14) + ' jours dès maintenant, sans pièce d’identité. Au ' + (p.kyc_annonce_jours || 10) + 'e jour, une vérification rapide (pièce + selfie) vous offre ' + p.essai_bonus_jours + ' jours de plus. Sans engagement.'
+      : 'Essai gratuit de ' + (p.essai_jours || 14) + ' jours : il démarre à votre premier produit. Sans engagement.';
     majLienInscription();
     setTimeout(function () { $('insc-nom').focus(); }, 50);
   }
@@ -90,8 +93,20 @@
   }
 
   /* ═════════════════════════════ 2) VÉRIFICATION D'IDENTITÉ ═════════════════════════════ */
-  function preparerVerification(c) {
-    var v = c.vendeur, refus = $('verif-refus');
+  function preparerVerification(c, obligatoire) {
+    var v = c.vendeur, refus = $('verif-refus'), e = c.etat || {}, ctx = $('verif-contexte');
+    ctx.textContent = ''; ctx.className = 'hidden mt-3 rounded-2xl p-4 text-sm';
+    $('btn-verif-plus-tard').classList.toggle('hidden', !!obligatoire);
+    var bonus = e.bonus_jours > 0 ? ' et profiter de ' + e.bonus_jours + ' jours d’essai gratuit en plus' : '';
+    if (e.verif_bloquee && v.verification === 'a_fournir') {
+      ctx.className = 'mt-3 rounded-2xl p-4 text-sm alerte alerte-rouge';
+      ctx.appendChild(el('strong', { text: 'Boutique bloquée temporairement' }));
+      ctx.appendChild(el('span', { text: 'Le délai de vérification est passé : vos clients ne voient plus votre boutique. Vos produits sont conservés. Envoyez vos documents pour la remettre en ligne tout de suite' + bonus + '.' }));
+    } else if (v.verification === 'a_fournir' && e.verif_limite) {
+      ctx.className = 'mt-3 rounded-2xl p-4 text-sm alerte ' + (e.verif_requise ? 'alerte-orange' : 'alerte-bleu');
+      ctx.appendChild(el('div', { 'class': 'verif-compte' }, [el('b', { text: String(e.verif_jours) }),
+        el('span', { text: 'jour' + (e.verif_jours > 1 ? 's' : '') + ' pour vérifier votre boutique (avant le ' + date(e.verif_limite) + ')' + bonus + '.' })]));
+    }
     refus.classList.toggle('hidden', v.verification !== 'refusee');
     refus.textContent = '';
     if (v.verification === 'refusee') {
@@ -180,7 +195,9 @@
       if (r.error) throw r.error;
       var anciens = (r.data && r.data.anciens) || [];
       if (anciens.length) bucket.remove(anciens).then(function () { }, function () { });   // anciennes photos (renvoi après refus)
-      O().toast(r.data && r.data.doublon ? 'Documents envoyés. Cette pièce est déjà liée à une autre boutique : pas de nouvel essai gratuit.' : 'Documents envoyés ✓');
+      var d = r.data || {};
+      O().toast(d.doublon ? 'Documents envoyés. Cette pièce est déjà liée à une autre boutique : pas de jours d’essai supplémentaires.'
+                          : d.bonus > 0 ? 'Documents envoyés ✓ ' + d.bonus + ' jours d’essai en plus !' : 'Documents envoyés ✓');
       return sb().rpc('mon_compte').then(function (r2) { if (r2.error) throw r2.error; return NB.routerCompte(r2.data); });
     }).catch(function (e) {
       if (envoyes.length) bucket.remove(envoyes).then(function () { }, function () { });
@@ -191,8 +208,27 @@
   /* ═════════════════════════════ 3) TABLEAU DE BORD ═════════════════════════════ */
   function afficherTableau(c) {
     C.compte = c; S().compte = c;
-    dessinerStatut(); dessinerAcces(); majPastilles(c); remplirAuto();
-    demarrerSuivi(); suivreAncre();
+    dessinerStatut(); dessinerAcces(); majPastilles(c); remplirAuto(); majClics(true);
+    demarrerSuivi(); suivreAncre(); proposerVerification();
+  }
+  /** Écran de vérification ouvert volontairement depuis le tableau de bord (bouton « Retour » disponible) */
+  function ouvrirVerification() {
+    if (!C.compte || C.compte.vendeur.verification === 'validee' || C.compte.vendeur.verification === 'en_attente') return;
+    O().fermerModal('modal-verif');
+    NB.vueVendeur('verification'); preparerVerification(C.compte, false); window.scrollTo(0, 0);
+  }
+  function retourTableau() { arreterCamera(); NB.vueVendeur('dashboard'); window.scrollTo(0, 0); }
+  /** Fenêtre « Vérifiez votre boutique » : à partir du 10e jour, une fois par jour au plus */
+  function proposerVerification() {
+    var c = C.compte, e = c.etat || {};
+    if (!e.verif_requise || e.verif_bloquee || c.vendeur.verification !== 'a_fournir') return;
+    var cle = 'nb_verif_vue_' + c.vendeur.id, jour = new Date().toDateString();
+    try { if (localStorage.getItem(cle) === jour) return; localStorage.setItem(cle, jour); } catch (x) { /* navigation privée */ }
+    $('mverif-texte').textContent = 'Envoyez une photo de votre pièce d’identité (CIP, CNI…) et un selfie' +
+      (e.bonus_jours > 0 ? ' pour bénéficier de ' + e.bonus_jours + ' jours d’essai gratuit supplémentaires.' : '.') +
+      ' Sans vérification, votre boutique sera bloquée temporairement.';
+    $('mverif-delai').textContent = '⏳ ' + pl(e.verif_jours, 'jour') + ' restant' + (e.verif_jours > 1 ? 's' : '') + ' · avant le ' + date(e.verif_limite);
+    O().ouvrirModal('modal-verif');
   }
   /** Lien d'une notification push : vendeur.html#messages / #abonnement / #notifications → ouvre directement le bon écran */
   function suivreAncre() {
@@ -201,6 +237,7 @@
     if (!a) return;
     try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* sans gravité */ }
     if (a === 'messages') ouvrirMessages(); else if (a === 'abonnement') ouvrirAbonnement(); else if (a === 'notifications') ouvrirNotifications();
+    else if (a === 'verification') ouvrirVerification();
   }
 
   function alerte(classe, titre, texte, action) {
@@ -215,6 +252,12 @@
     if (v.verification === 'en_attente') z.appendChild(pub === 'validation'
       ? alerte('alerte-orange', 'Identité en cours de vérification', 'Votre boutique sera visible dès la validation. Préparez vos produits en attendant : rien n’est perdu.')
       : alerte('alerte-bleu', 'Identité en cours de vérification', 'Votre boutique est déjà visible. L’administrateur vérifie vos documents.'));
+    if (v.verification === 'a_fournir' && e.verif_limite && !e.verif_bloquee) {
+      var bonus = e.bonus_jours > 0 ? ' et bénéficier de ' + e.bonus_jours + ' jours d’essai supplémentaires' : '';
+      z.appendChild(e.verif_requise
+        ? alerte('alerte-orange', '⏳ Vérifiez votre boutique pour continuer', 'Il vous reste ' + pl(e.verif_jours, 'jour') + ' (avant le ' + date(e.verif_limite) + ') pour envoyer votre pièce d’identité et un selfie' + bonus + '. Sans vérification, votre boutique sera bloquée temporairement.', ['Vérifier maintenant', ouvrirVerification])
+        : alerte('alerte-bleu', 'Vérification à faire avant le ' + date(e.verif_limite), 'Vous pouvez la faire dès maintenant (2 minutes)' + bonus + '.', ['Vérifier ma boutique', ouvrirVerification]));
+    }
     if (e.acces === 'expire') z.appendChild(alerte('alerte-rouge', 'Votre boutique est masquée aux visiteurs',
       pl(c.nb_produits, 'produit') + ' conservé' + (c.nb_produits > 1 ? 's' : '') + ', prêt' + (c.nb_produits > 1 ? 's' : '') + ' à revenir en ligne' +
       (v.clics_commander ? ' · ' + pl(v.clics_commander, 'clic') + ' sur « Commander » reçus jusqu’ici.' : '.'), ['Choisir une formule', ouvrirAbonnement]));
@@ -236,9 +279,11 @@
     if (e.acces === 'non_demarre') { titre = v.essai_jours + ' jours offerts'; detail = 'L’essai démarre à votre premier produit.'; }
     else if (e.acces === 'essai') {
       titre = pl(j, 'jour') + ' restant' + (j > 1 ? 's' : '');
-      pct = v.essai_jours ? Math.min(100, Math.max(0, (v.essai_jours - j) / v.essai_jours * 100)) : 100;
+      var t0 = Date.parse(e.debut), t1 = Date.parse(e.fin);
+      pct = (t0 && t1 > t0) ? Math.min(100, Math.max(0, (Date.now() - t0) / (t1 - t0) * 100))
+          : v.essai_jours ? Math.min(100, Math.max(0, (v.essai_jours - j) / v.essai_jours * 100)) : 100;
       couleur = j <= 1 ? 'acces-rouge' : j <= 3 ? 'acces-orange' : 'acces-vert';
-      detail = 'Fin de l’essai le ' + date(e.fin) + '.'; bouton = 'S’abonner';
+      detail = 'Fin de l’essai le ' + date(e.fin) + '.' + (v.verification === 'a_fournir' && e.bonus_jours > 0 ? ' +' + e.bonus_jours + ' jours après la vérification.' : ''); bouton = 'S’abonner';
     } else if (e.acces === 'abonne') {
       lib = 'Abonnement' + (v.formule_nom ? ' ' + v.formule_nom : ''); titre = 'Actif jusqu’au ' + date(e.fin);
       pct = 100; couleur = j <= 2 ? 'acces-rouge' : j <= 7 ? 'acces-orange' : 'acces-vert';
@@ -252,6 +297,44 @@
     $('acces-track').setAttribute('aria-valuenow', String(Math.round(pct)));
     $('btn-abonnement-txt').textContent = bouton;
     $('acces-stats').textContent = '📦 ' + pl(c.nb_produits, 'produit') + ' / ' + v.max_produits + '  ·  🛒 ' + pl(v.clics_commander || 0, 'clic') + ' sur « Commander »';
+  }
+
+  /* ── Bilan des clics par produit (si l'administrateur l'a activé) : 1 requête à l'ouverture et au changement de période ── */
+  function majClics(recharger) {
+    var c = C.compte, carte = $('carte-clics');
+    if (!c || !c.vendeur.analytics_actif) { carte.classList.add('hidden'); return; }
+    carte.classList.remove('hidden');
+    Array.prototype.forEach.call(carte.querySelectorAll('[data-jours]'), function (b) { b.classList.toggle('actif', Number(b.dataset.jours) === C.clicsJours); b.setAttribute('aria-pressed', String(Number(b.dataset.jours) === C.clicsJours)); });
+    if (!recharger && C.clics) return dessinerClics();
+    $('clics-resume').textContent = 'Chargement…';
+    sb().rpc('mes_clics', { p_jours: C.clicsJours }).then(function (r) {
+      if (r.error) throw r.error;
+      C.clics = r.data; dessinerClics();
+    }).catch(function (e) { $('clics-resume').textContent = O().messageErreur(e); $('clics-liste').textContent = ''; });
+  }
+  function barre(f) { var b = el('span'); b.style.width = Math.round(f * 100) + '%'; return b; }
+  function dessinerClics() {
+    var d = C.clics || { produits: [] }, liste = $('clics-liste'), prods = d.produits || [];
+    var periode = C.clicsJours ? 'sur les ' + C.clicsJours + ' derniers jours' : 'depuis le début';
+    $('clics-resume').textContent = prods.length ? pl(d.total_clics, 'clic') + ' et ' + pl(d.total_commandes, 'commande') + ' ' + periode + '.' : 'Ajoutez des produits : leurs clics apparaîtront ici.';
+    liste.textContent = '';
+    var max = Math.max.apply(null, prods.map(function (p) { return p.clics; }).concat([1]));
+    var montres = C.clicsTout ? prods : prods.slice(0, 10);
+    montres.forEach(function (p, k) {
+      liste.appendChild(el('li', { 'class': 'clics-ligne' }, [
+        el('span', { 'class': 'clics-rang', text: String(k + 1) }),
+        p.image ? el('img', { src: p.image, alt: '', loading: 'lazy', decoding: 'async' }) : el('span', { 'class': 'clics-vide' }),
+        el('div', { 'class': 'min-w-0' }, [
+          el('p', { 'class': 'clics-nom' }, [p.nom, p.visible ? null : el('span', { 'class': 'clics-masque', text: '(masqué)' })]),
+          el('div', { 'class': 'clics-barre', 'aria-hidden': 'true' }, [barre(p.clics / max)])
+        ]),
+        el('div', { 'class': 'clics-chiffres' }, [el('b', { text: nombre(p.clics) }), el('small', { text: p.clics > 1 ? 'clics' : 'clic' }),
+          p.commandes ? el('small', { 'class': 'block', text: '🛒 ' + pl(p.commandes, 'commande') }) : null])
+      ]));
+    });
+    var plus = $('btn-clics-plus');
+    plus.classList.toggle('hidden', prods.length <= 10);
+    plus.textContent = C.clicsTout ? 'Voir seulement les 10 premiers' : 'Voir les ' + prods.length + ' produits';
   }
 
   function majPastilles(c) {
@@ -281,12 +364,13 @@
     return sb().rpc('mon_compte').then(function (r) {
       if (r.error || !r.data || !r.data.vendeur) return;
       var c = r.data, v = c.vendeur;
-      if (v.verification === 'refusee' && avant.vendeur.verification !== 'refusee') { arreter(); NB.routerCompte(c); return; }
+      if ((v.verification === 'refusee' && avant.vendeur.verification !== 'refusee') || (c.etat && c.etat.verif_bloquee && !(avant.etat && avant.etat.verif_bloquee))) { arreter(); NB.routerCompte(c); return; }
       var change = signature(c) !== signature(avant);
       C.compte = c; S().compte = c;
       if (change) {
         Object.assign(S().boutique, { max_produits: v.max_produits, verification: v.verification, suspendu: v.suspendu, slug: v.slug });
         dessinerStatut(); dessinerAcces(); O().dessinerTout();
+        if (!!v.analytics_actif !== !!avant.vendeur.analytics_actif) majClics(true);
         if (c.nb_masques_admin !== avant.nb_masques_admin) O().chargerTout().catch(function () { });
       } else dessinerAcces();
       majPastilles(c);
@@ -573,6 +657,12 @@
     $('btn-selfie-fichier').onclick = function () { arreterCamera(); $('verif-selfie-fichier').click(); };
     $('verif-selfie-fichier').addEventListener('change', function (e) { selfieFichier(e.target.files && e.target.files[0]); e.target.value = ''; });
     $('btn-verif-envoyer').onclick = envoyerDocuments;
+    $('btn-verif-plus-tard').onclick = retourTableau;
+    $('btn-mverif-ok').onclick = ouvrirVerification;
+    Array.prototype.forEach.call(document.querySelectorAll('#carte-clics [data-jours]'), function (b) {
+      b.onclick = function () { C.clicsJours = Number(b.dataset.jours); C.clicsTout = false; majClics(true); };
+    });
+    $('btn-clics-plus').onclick = function () { C.clicsTout = !C.clicsTout; dessinerClics(); };
 
     $('btn-cloche').onclick = ouvrirNotifications;
     $('btn-push').onclick = basculerPush;
@@ -592,7 +682,7 @@
     $('btn-apparence-save').onclick = enregistrerApparence;
     $('btn-ao-save').onclick = enregistrerAuto;
 
-    var modales = ['modal-notifs', 'modal-messages', 'modal-abo', 'modal-lien', 'modal-apparence'];
+    var modales = ['modal-verif', 'modal-notifs', 'modal-messages', 'modal-abo', 'modal-lien', 'modal-apparence'];
     Array.prototype.forEach.call(document.querySelectorAll('[data-fermer]'), function (b) { b.onclick = function () { O().fermerModal(b.getAttribute('data-fermer')); }; });
     modales.forEach(function (id) { $(id).addEventListener('click', function (e) { if (e.target === this) O().fermerModal(id); }); });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape') modales.forEach(function (id) { if (!$(id).classList.contains('hidden')) O().fermerModal(id); }); });
@@ -600,6 +690,6 @@
   }
 
   NB.compte = { preparerInscription: preparerInscription, preparerVerification: preparerVerification, afficherTableau: afficherTableau,
-                rafraichir: rafraichir, arreter: arreter, arreterCamera: arreterCamera, ouvrirMessages: ouvrirMessages };
+                rafraichir: rafraichir, arreter: arreter, arreterCamera: arreterCamera, ouvrirMessages: ouvrirMessages, ouvrirVerification: ouvrirVerification };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

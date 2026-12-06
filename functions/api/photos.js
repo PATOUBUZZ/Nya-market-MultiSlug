@@ -4,6 +4,7 @@
    POST   /api/photos?dossier=produits   (corps = l'image)        → enregistre la photo dans le dossier DU VENDEUR connecté
    POST   /api/photos?copier=1           (JSON {source, vendeur_id, dossier}) → ADMIN : copie une ancienne photo Supabase vers R2
    DELETE /api/photos                    (JSON {cles: [...]} ou {prefixe: "<vendeur>/"} pour l'admin) → supprime
+   GET    /api/photos?curseur=…          → ADMIN : liste des photos de R2, 1000 par page (nettoyage des fichiers inutiles)
    SÉCURITÉ
    • Aucune clé secrète : la fonction écrit dans R2 grâce à la LIAISON « PHOTOS » (Cloudflare Pages > Réglages > Liaisons > R2).
    • Le visiteur doit envoyer sa session Supabase (« Authorization: Bearer … ») : la fonction demande À SUPABASE qui il est
@@ -104,4 +105,16 @@ export async function onRequestDelete(ctx) {
   if (!cles.length || !cles.every(valide)) return json({ error: 'Fichiers non autorisés.' }, 403);
   await ctx.env.PHOTOS.delete(cles);
   return json({ supprimees: cles.length });
+}
+
+// ── ADMIN : liste des photos présentes dans R2 (page par page) pour retrouver les fichiers qui ne servent plus ──
+export async function onRequestGet(ctx) {
+  const p = await preparer(ctx); if (p.erreur) return p.erreur;
+  if (!p.q.admin) return json({ error: 'Réservé à l’administrateur.' }, 403);
+  const curseur = new URL(ctx.request.url).searchParams.get('curseur') || undefined;
+  const l = await ctx.env.PHOTOS.list({ limit: 1000, cursor: curseur });
+  return json({
+    cles: l.objects.map((o) => ({ cle: o.key, taille: o.size || 0, le: o.uploaded ? new Date(o.uploaded).toISOString() : null })),
+    suite: l.truncated ? l.cursor : null
+  });
 }

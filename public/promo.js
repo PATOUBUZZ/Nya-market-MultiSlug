@@ -3,7 +3,7 @@
    ----------------------------------------------------------------------------
    1. Icônes TikTok / Facebook dans l'en-tête (liens saisis par le vendeur dans vendeur.html).
    2. Bannière promo : carrousel INFINI de 3 diapositives (image d'un côté, titre + texte de l'autre).
-   • Données : colonnes boutique.tiktok_url / facebook_url / promo_actif + table promo_slides (SQL/4-promo-reseaux.sql),
+   • Données : colonnes boutique.tiktok_url / facebook_url / promo_actif + table promo_slides (SQL/mises-a-jour/4-promo-reseaux.sql),
      lues en lecture seule via l'API REST publique de Supabase, avec le même principe de CACHE que app.js
      (config.cacheMinutes) mais une clé de cache séparée.
    • Si le script SQL n'a pas encore été exécuté, ou si le réseau est coupé : AUCUNE erreur n'est montrée au visiteur,
@@ -29,8 +29,8 @@
     b = b || {};
     return { tiktok_url: b.tiktok_url || '', facebook_url: b.facebook_url || '', promo_actif: b.promo_actif === true, slides: slides || [] };
   }
-  /** OPTIMISATION : réutilise la requête unique déjà lancée par app.js (SQL/6 → catalogue_public) : AUCUN appel en plus.
-      Si SQL/6 n'est pas exécuté : anciennes requêtes (repli automatique). */
+  /** OPTIMISATION : réutilise la requête unique déjà lancée par app.js (SQL/mises-a-jour/6 → catalogue_public) : AUCUN appel en plus.
+      Si SQL/mises-a-jour/6 n'est pas exécuté : anciennes requêtes (repli automatique). */
   function telecharger() {
     return NB.catalogueComplet().then(function (d) { return d.etat === 'ok' ? extraire(d.boutique, d.slides) : extraire({}, []); });
   }
