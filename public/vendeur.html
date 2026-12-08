@@ -33,9 +33,9 @@
       } }
     };
   </script>
-  <link rel="stylesheet" href="vendeur.css?v=2026-12-05">
+  <link rel="stylesheet" href="vendeur.css?v=2026-12-07b">
   <!-- AJOUT : styles des sections « Bannière promo » et « Réseaux sociaux » (n'altère pas vendeur.css) -->
-  <link rel="stylesheet" href="vendeur-promo.css?v=2026-12-05">
+  <link rel="stylesheet" href="vendeur-promo.css?v=2026-12-07b">
 </head>
 
 <body class="bg-slate-50 text-slate-900 font-sans antialiased">
@@ -640,6 +640,15 @@
       <div id="abo-etapes">
         <p class="abo-etape mt-5"><span>1</span> Choisissez votre formule</p>
         <div id="abo-formules" class="grid gap-2 mt-2"></div>
+        <!-- Paiement automatique (FedaPay) : l'abonnement s'active tout seul -->
+        <div id="abo-auto" class="hidden mt-5">
+          <p class="abo-etape"><span>2</span> Payez par Mobile Money</p>
+          <button id="btn-abo-payer" type="button" class="btn-main mt-2" disabled><i class="fas fa-bolt mr-2"></i> <span id="btn-abo-payer-txt">Choisissez d'abord une formule</span></button>
+          <p id="abo-auto-detail" class="text-xs text-slate-500 text-center mt-2">MTN MoMo, Moov Money, Celtiis Cash… Vous confirmez sur votre téléphone ; votre abonnement s'active tout seul, en quelques secondes.</p>
+          <p id="abo-auto-error" class="form-error hidden mt-2" role="alert"></p>
+          <button id="btn-abo-manuel" type="button" class="hidden mt-4 w-full text-sm font-bold text-slate-500 underline underline-offset-4">Payer autrement (dépôt Mobile Money vérifié par l'administrateur)</button>
+        </div>
+        <div id="abo-manuel">
         <p class="abo-etape mt-5"><span>2</span> Payez par Mobile Money</p>
         <div id="abo-paiement" class="mt-2 rounded-2xl bg-slate-50 border border-slate-200 p-4 text-sm"></div>
         <p class="abo-etape mt-5"><span>3</span> Indiquez la référence de votre paiement</p>
@@ -654,8 +663,19 @@
           <button id="btn-abo-envoyer" type="submit" class="btn-main"><i class="fas fa-check mr-2"></i> J'ai payé : envoyer ma demande</button>
           <p class="text-xs text-slate-500 text-center">L'administrateur vérifie votre paiement, puis votre boutique est activée. Vous recevez une notification.</p>
         </form>
+        </div>
       </div>
       <div id="abo-historique" class="mt-5"></div>
+    </div>
+  </div>
+
+  <!-- ===== MODALE : RETOUR DE LA PAGE DE PAIEMENT ===== -->
+  <div id="modal-paie" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="paie-titre">
+    <div class="modal-panel text-center">
+      <div id="paie-icone" class="mx-auto w-14 h-14 rounded-full bg-blue-50 text-brand grid place-items-center text-2xl"><i class="fas fa-spinner fa-spin"></i></div>
+      <h2 id="paie-titre" class="mt-3 text-lg font-extrabold text-brand-navy">Vérification du paiement…</h2>
+      <p id="paie-texte" class="mt-2 text-sm text-slate-600" aria-live="polite">Nous vérifions votre paiement auprès de l'opérateur. Cela prend quelques secondes.</p>
+      <button type="button" data-fermer="modal-paie" class="btn-main mt-4">Continuer</button>
     </div>
   </div>
 
@@ -712,13 +732,13 @@
   <!-- OPTIMISATION : ?v=… = numéro de version (voir l'explication dans index.html). Changez-le ici ET dans index.html
        à chaque modification d'un fichier .js ou .css. config.js n'en a pas besoin (jamais gardé en cache). -->
   <script src="config.js"></script>
-  <script src="shared.js?v=2026-12-05"></script>
-  <script src="protection.js?v=2026-12-05"></script>
-  <script src="vendeur.js?v=2026-12-05"></script>
-  <script src="push.js?v=2026-12-05"></script>
-  <script src="vendeur-compte.js?v=2026-12-05"></script>
-  <script src="vendeur-promo.js?v=2026-12-05"></script>
-  <script src="vendeur-header.js?v=2026-12-05"></script>
-  <script src="pwa.js?v=2026-12-05"></script>
+  <script src="shared.js?v=2026-12-07b"></script>
+  <script src="protection.js?v=2026-12-07b"></script>
+  <script src="vendeur.js?v=2026-12-07b"></script>
+  <script src="push.js?v=2026-12-07b"></script>
+  <script src="vendeur-compte.js?v=2026-12-07b"></script>
+  <script src="vendeur-promo.js?v=2026-12-07b"></script>
+  <script src="vendeur-header.js?v=2026-12-07b"></script>
+  <script src="pwa.js?v=2026-12-07b"></script>
 </body>
 </html>

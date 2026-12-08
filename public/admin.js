@@ -417,7 +417,10 @@
       dessinerPaiementsDans($('p-attente'), r[0], false);
       var h = $('p-historique'); h.textContent = '';
       r[1].filter(function (p) { return p.statut !== 'en_attente'; }).forEach(function (p) {
-        h.appendChild(el('p', { 'class': 'py-1 border-b border-slate-100 text-slate-600', text: date(p.cree_le) + ' · ' + nomVendeur(p.vendeur_id) + ' · ' + p.formule_nom + ' · ' + NB.prix(p.montant) + ' · ' + (p.statut === 'confirme' ? '✅ confirmé' : '❌ refusé' + (p.motif ? ' (' + p.motif + ')' : '')) }));
+        var st = { confirme: '✅ confirmé', refuse: '❌ refusé', en_cours: '⏳ paiement en cours', abandonne: '⚪ non terminé' }[p.statut] || p.statut;
+        h.appendChild(el('p', { 'class': 'py-1 border-b border-slate-100 text-slate-600', text: date(p.cree_le) + ' · ' + nomVendeur(p.vendeur_id) + ' · ' + p.formule_nom + ' · ' + NB.prix(p.montant) + ' · ' + st +
+          (p.methode === 'fedapay' ? ' · ⚡ FedaPay' + (p.mode === 'test' ? ' (test)' : '') + (p.fournisseur_id ? ' n°' + p.fournisseur_id : '') + (p.statut === 'confirme' && p.operateur ? ' · ' + p.operateur : '') : '') +
+          (p.motif && p.statut === 'refuse' ? ' (' + p.motif + ')' : '') }));
       });
       if (!h.childNodes.length) h.appendChild(el('p', { 'class': 'text-slate-500', text: 'Aucun paiement traité pour le moment.' }));
     }).catch(function (e) { toast(msg(e)); });
@@ -488,6 +491,7 @@
     $('r-analytics').checked = !!p.analytics_nouveaux;
     majCalendrier();
     chargerAccueil(p);
+    chargerPaiementAuto();
     $('r-pnum').value = p.paiement_numero || ''; $('r-pnom').value = p.paiement_nom || ''; $('r-pinst').value = p.paiement_instructions || ''; $('r-support').value = p.whatsapp_support || '';
     $('tous-limite').value = p.max_produits_defaut || '';
     chargerFormules().then(dessinerFormules);
@@ -521,6 +525,49 @@
   function bilanPourTous(actif) {
     if (!window.confirm(actif ? 'Activer le bilan des clics pour TOUTES les boutiques ? Chaque vendeur concerné sera prévenu.' : 'Désactiver le bilan des clics pour toutes les boutiques ?')) return;
     executer(rpc('admin_analytics', { p_vendeur: null, p_actif: actif }), actif ? 'Bilan activé pour toutes les boutiques ✓' : 'Bilan désactivé pour toutes les boutiques', function () { return actualiserApres(null); });
+  }
+
+  /* ── Paiement automatique (FedaPay) ── */
+  function jetonAdmin() { return sb.auth.getSession().then(function (r) { return r.data && r.data.session ? r.data.session.access_token : ''; }); }
+  function chargerPaiementAuto() {
+    var carte = $('carte-paiement');
+    $('pay-webhook').textContent = window.location.origin + '/api/fedapay-webhook';
+    rpc('admin_paiement_config').then(function (c) {
+      A.paie = c; carte.classList.remove('hidden');
+      $('pay-auto').checked = !!c.auto; $('pay-mode').value = c.mode; $('pay-frais').value = c.frais_pct; $('pay-manuel').checked = c.manuel !== false;
+      $('pay-secret').textContent = c.secret;
+      $('pay-statut').textContent = (c.auto ? '✅ Activé' : '⏸️ Désactivé') + ' · mode ' + (c.mode === 'reel' ? 'RÉEL' : 'test') +
+        ' · 30 derniers jours : ' + c.recus_30j + ' paiement(s) automatique(s), ' + NB.prix(c.montant_30j) + '.';
+    }).catch(function () { carte.classList.add('hidden'); });            // base sans le script 12
+  }
+  function enregistrerPaiementAuto() {
+    erreur('pay-error', '');
+    var fr = parseFloat(String($('pay-frais').value).replace(',', '.'));
+    if (isNaN(fr) || fr < 0 || fr > 10) return erreur('pay-error', 'Frais : entre 0 et 10 %.');
+    if ($('pay-auto').checked && $('pay-mode').value === 'reel' && !window.confirm('Activer les paiements RÉELS ? Faites d’abord un essai complet en mode test (GUIDE-PAIEMENT.md).')) return;
+    if (!$('pay-auto').checked && !$('pay-manuel').checked) return erreur('pay-error', 'Gardez au moins un moyen de paiement : automatique ou manuel.');
+    executer(rpc('admin_reglages', { p: { paiement_auto: $('pay-auto').checked, paiement_mode: $('pay-mode').value, paiement_frais_pct: Math.round(fr * 100) / 100, paiement_manuel: $('pay-manuel').checked } }),
+      'Paiement automatique enregistré ✓', function () { return chargerPaiementAuto(); });
+  }
+  function testerPaiementAuto() {
+    var z = $('pay-test-res'); z.textContent = ''; z.appendChild(el('li', { text: 'Test en cours…' }));
+    var ligne = function (ok, t) { z.appendChild(el('li', { text: (ok ? '✅ ' : '❌ ') + t })); };
+    jetonAdmin().then(function (j) { return fetch('/api/paiement?test=1', { headers: { Authorization: 'Bearer ' + j } }); }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) {
+        z.textContent = '';
+        if (r.status === 404) return ligne(false, 'Fonction /api/paiement introuvable : redéployez le site (dossier functions/).');
+        if (!r.ok) return ligne(false, d.error || ('Erreur ' + r.status));
+        ligne(d.cle !== 'absente', 'Clé FedaPay (FEDAPAY_SECRET_KEY) : ' + (d.cle === 'absente' ? 'absente ou mal copiée' : 'clé de ' + (d.cle === 'reel' ? 'paiements RÉELS' : 'test')));
+        ligne(d.cle === 'absente' || d.cle === $('pay-mode').value, 'Mode choisi ici (' + $('pay-mode').value + ') ' + (d.cle === $('pay-mode').value ? 'identique à la clé' : 'différent de la clé : corrigez l’un ou l’autre'));
+        ligne(d.fedapay, 'Connexion à FedaPay' + (d.fedapay ? '' : ' : ' + (d.fedapay_erreur || 'impossible')));
+        ligne(d.secret, 'Secret partagé (PAIEMENT_SECRET) ' + (d.secret ? 'identique à celui de la base' : 'absent ou différent : recopiez-le depuis cette carte'));
+        ligne(d.webhook, 'Clé du webhook (FEDAPAY_WEBHOOK_SECRET) ' + (d.webhook ? 'présente' : 'absente'));
+      });
+    }).catch(function (e) { z.textContent = ''; ligne(false, msg(e)); });
+  }
+  function copierCode(id) {
+    var t = $(id).textContent;
+    (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { toast('Copié ✓'); }, function () { window.prompt('Copiez :', t); });
   }
 
   /* ── Page d'accueil : bienvenue, vision, FAQ (vide = textes par défaut du site) ── */
@@ -831,6 +878,12 @@
     ['r-essai', 'r-bonus', 'r-kyc-annonce', 'r-kyc-delai'].forEach(function (id) { $(id).addEventListener('input', majCalendrier); });
     $('btn-bilan-tous').onclick = function () { bilanPourTous(true); }; $('btn-bilan-aucun').onclick = function () { bilanPourTous(false); };
     $('form-accueil').addEventListener('submit', enregistrerAccueil);
+    $('btn-pay-save').onclick = enregistrerPaiementAuto; $('btn-pay-test').onclick = testerPaiementAuto;
+    $('btn-pay-copier-secret').onclick = function () { copierCode('pay-secret'); }; $('btn-pay-copier-webhook').onclick = function () { copierCode('pay-webhook'); };
+    $('btn-pay-nouveau-secret').onclick = function () {
+      if (!window.confirm('Générer un nouveau secret ? Les paiements automatiques s’arrêteront jusqu’à ce que vous le recopiiez dans Cloudflare (PAIEMENT_SECRET) et redéployiez.')) return;
+      executer(rpc('admin_paiement_nouveau_secret'), 'Nouveau secret généré : copiez-le dans Cloudflare.', function () { return chargerPaiementAuto(); });
+    };
     $('btn-accueil-defaut').onclick = function () { enregistrerAccueil(null, true); };
     $('btn-acc-faq-ajouter').onclick = function () { var l = ligneFaq({}); $('acc-faq').appendChild(l); l.querySelector('input').focus(); };
     $('btn-formule-ajouter').onclick = function () { $('formules-liste').appendChild(editeurFormule({ actif: true })); };

@@ -403,6 +403,9 @@
   function appliquerCouleur(couleurBoutique) {
     var c = /^#[0-9a-f]{6}$/i.test(String(couleurBoutique)) ? couleurBoutique : (/^#[0-9a-f]{6}$/i.test(String(cfg.couleur)) ? cfg.couleur : '#2563eb');
     document.documentElement.style.setProperty('--brand', c);
+    // Texte posé sur la couleur de la boutique : blanc, ou foncé si la couleur est trop claire (jaune, rose pâle…)
+    var r = parseInt(c.substr(1, 2), 16), g = parseInt(c.substr(3, 2), 16), b = parseInt(c.substr(5, 2), 16);
+    document.documentElement.style.setProperty('--brand-ink', (0.299 * r + 0.587 * g + 0.114 * b) > 168 ? '#111827' : '#fff');
     appliquerTheme();
     var m = document.querySelector('meta[name="theme-color"]');
     if (m) m.setAttribute('content', c);

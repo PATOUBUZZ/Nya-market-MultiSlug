@@ -209,7 +209,7 @@
   function afficherTableau(c) {
     C.compte = c; S().compte = c;
     dessinerStatut(); dessinerAcces(); majPastilles(c); remplirAuto(); majClics(true);
-    demarrerSuivi(); suivreAncre(); proposerVerification();
+    demarrerSuivi(); suivreAncre(); if (!suivrePaiement()) proposerVerification();
   }
   /** Écran de vérification ouvert volontairement depuis le tableau de bord (bouton « Retour » disponible) */
   function ouvrirVerification() {
@@ -488,6 +488,12 @@
       : 'Gardez votre boutique en ligne sans interruption et publiez plus de produits.';
     var att = $('abo-attente'), enAttente = !!c.paiement_en_attente;
     att.classList.toggle('hidden', !enAttente); $('abo-etapes').classList.toggle('hidden', enAttente);
+    // Paiement automatique (FedaPay) proposé en premier ; le paiement manuel reste en secours si l'administrateur le garde
+    var auto = !!p.paiement_auto, manuel = p.paiement_manuel !== false;
+    $('abo-auto').classList.toggle('hidden', !auto); err('abo-auto-error');
+    $('abo-manuel').classList.toggle('hidden', auto);
+    $('btn-abo-manuel').classList.toggle('hidden', !(auto && manuel));
+    majBoutonPayer();
     if (enAttente) att.textContent = 'Votre demande (formule ' + c.paiement_en_attente.formule_nom + ', ' + NB.prix(c.paiement_en_attente.montant) + ') est en cours de vérification. Vous recevrez une notification dès sa confirmation.';
     $('abo-tel').value = $('abo-tel').value || (S().boutique.whatsapp || '');
     var zf = $('abo-formules'); zf.textContent = ''; zf.appendChild(el('p', { 'class': 'text-sm text-slate-500', text: 'Chargement…' }));
@@ -503,15 +509,15 @@
         var b = el('button', { type: 'button', 'class': 'formule' }, [
           el('span', {}, [el('strong', { text: f.nom }), el('small', { text: pl(f.duree_jours, 'jour') + ' · jusqu’à ' + pl(f.max_produits, 'produit') + (f.description ? ' · ' + f.description : '') })]),
           el('span', { 'class': 'prix', text: NB.prix(f.prix) })]);
-        b.onclick = function () { C.formule = f; Array.prototype.forEach.call(zf.children, function (x) { x.classList.toggle('choisie', x === b); }); dessinerPaiement(p); };
+        b.onclick = function () { C.formule = f; Array.prototype.forEach.call(zf.children, function (x) { x.classList.toggle('choisie', x === b); }); dessinerPaiement(p); majBoutonPayer(); };
         zf.appendChild(b);
       });
       var h = $('abo-historique'); h.textContent = '';
       if (r[1].data && r[1].data.length) {
         h.appendChild(el('p', { 'class': 'field-label', text: 'Mes demandes' }));
         r[1].data.forEach(function (x) {
-          var st = { en_attente: '⏳ En vérification', confirme: '✅ Confirmé', refuse: '❌ Refusé' }[x.statut];
-          h.appendChild(el('p', { 'class': 'text-xs text-slate-600 py-1 border-b border-slate-100', text: date(x.cree_le) + ' · ' + x.formule_nom + ' · ' + NB.prix(x.montant) + ' · ' + st + (x.motif ? ' (' + x.motif + ')' : '') }));
+          var st = { en_attente: '⏳ En vérification', confirme: '✅ Confirmé', refuse: '❌ Refusé', en_cours: '⏳ Paiement en cours', abandonne: '⚪ Non terminé' }[x.statut] || x.statut;
+          h.appendChild(el('p', { 'class': 'text-xs text-slate-600 py-1 border-b border-slate-100', text: date(x.cree_le) + ' · ' + x.formule_nom + ' · ' + NB.prix(x.montant) + ' · ' + st + (x.methode === 'fedapay' ? ' · automatique' : '') + (x.motif && x.statut !== 'abandonne' ? ' (' + x.motif + ')' : '') }));
         });
       }
     }).catch(function (e) { zf.textContent = ''; err('abo-error', O().messageErreur(e)); });
@@ -526,6 +532,73 @@
     copier.onclick = function () { O().copierTexte(num).then(function () { O().toast('Numéro copié ✓'); }, function () { }); };
     z.appendChild(copier);
   }
+  /* ── Paiement automatique (FedaPay) ── */
+  function fraisDe(prix) { var pct = Number((C.compte.plateforme || {}).paiement_frais_pct) || 0; return Math.ceil(prix * pct / 100); }
+  function majBoutonPayer() {
+    var b = $('btn-abo-payer'), f = C.formule;
+    b.disabled = !f;
+    if (!f) { $('btn-abo-payer-txt').textContent = 'Choisissez d’abord une formule'; return; }
+    var fr = fraisDe(f.prix);
+    $('btn-abo-payer-txt').textContent = 'Payer ' + NB.prix(f.prix + fr) + ' maintenant';
+    $('abo-auto-detail').textContent = (fr ? 'Formule ' + NB.prix(f.prix) + ' + ' + NB.prix(fr) + ' de frais de paiement. ' : '') +
+      'MTN MoMo, Moov Money, Celtiis Cash… Vous confirmez sur votre téléphone ; votre abonnement s’active tout seul, en quelques secondes.';
+  }
+  function jeton() { return sb().auth.getSession().then(function (r) { return r.data && r.data.session ? r.data.session.access_token : ''; }); }
+  function appelPaiement(methode, requete, corps) {
+    return jeton().then(function (j) {
+      return fetch('/api/paiement' + requete, { method: methode, headers: { Authorization: 'Bearer ' + j, 'Content-Type': 'application/json' }, body: corps ? JSON.stringify(corps) : undefined });
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) {
+        if (!r.ok) { var e = new Error(d.error || (r.status === 404 ? 'Paiement automatique indisponible sur ce site.' : 'Paiement impossible pour le moment.')); e.status = r.status; throw e; }
+        return d;
+      });
+    });
+  }
+  function payerMaintenant() {
+    if (!C.formule) return err('abo-auto-error', 'Choisissez une formule (étape 1).');
+    err('abo-auto-error');
+    var b = $('btn-abo-payer'); O().occupeBtn(b, true, 'Ouverture du paiement…');
+    appelPaiement('POST', '', { formule: C.formule.id }).then(function (d) {
+      window.location.assign(d.url);                        // page de paiement FedaPay (retour automatique ensuite)
+    }).catch(function (e) {
+      O().occupeBtn(b, false); majBoutonPayer();
+      err('abo-auto-error', e.message + ((C.compte.plateforme || {}).paiement_manuel !== false ? ' Vous pouvez aussi « Payer autrement » ci-dessous.' : ''));
+    });
+  }
+  /** Retour de la page de paiement : vendeur.html?paiement=<id> → vérification auprès de FedaPay (plusieurs essais) */
+  function suivrePaiement() {
+    var m = /[?&]paiement=([0-9a-f-]{36})/.exec(window.location.search);
+    if (!m) return false;
+    try { history.replaceState(null, '', window.location.pathname + window.location.hash); } catch (x) { /* ancien navigateur */ }
+    var id = m[1], essais = 0;
+    function etat(icone, couleur, titre, texte) {
+      $('paie-icone').className = 'mx-auto w-14 h-14 rounded-full grid place-items-center text-2xl ' + couleur;
+      $('paie-icone').innerHTML = '<i class="fas ' + icone + '"></i>';
+      $('paie-titre').textContent = titre; $('paie-texte').textContent = texte;
+    }
+    etat('fa-spinner fa-spin', 'bg-blue-50 text-brand', 'Vérification du paiement…', 'Nous vérifions votre paiement auprès de l’opérateur. Cela prend quelques secondes.');
+    O().ouvrirModal('modal-paie');
+    (function verifier() {
+      essais++;
+      appelPaiement('GET', '?verifier=' + id).then(function (d) {
+        if (d.statut === 'confirme') {
+          etat('fa-check', 'bg-green-50 text-green-600', 'Abonnement activé ✅', 'Merci ! Votre paiement est confirmé et votre boutique est en ligne.');
+          return rafraichir();
+        }
+        if (d.statut === 'abandonne' || d.statut === 'refuse') {
+          return etat('fa-times', 'bg-red-50 text-red-600', d.statut === 'refuse' ? 'Paiement à vérifier' : 'Paiement non abouti',
+            d.statut === 'refuse' ? 'Le montant reçu ne correspond pas : l’administrateur va vérifier.' : 'Le paiement a été annulé ou refusé. Aucun montant n’a été validé : vous pouvez réessayer depuis « Abonnement ».');
+        }
+        if (essais < 10) { setTimeout(verifier, 4000); return; }
+        etat('fa-hourglass-half', 'bg-amber-50 text-amber-600', 'Paiement en attente', 'Si vous avez validé sur votre téléphone, votre abonnement s’activera tout seul dans quelques minutes : vous recevrez une notification.');
+      }).catch(function (e) {
+        if (essais < 3) { setTimeout(verifier, 4000); return; }
+        etat('fa-hourglass-half', 'bg-amber-50 text-amber-600', 'Vérification impossible pour le moment', e.message + ' Si vous avez payé, l’activation se fera automatiquement : vous recevrez une notification.');
+      });
+    })();
+    return true;
+  }
+
   function demanderAbonnement(ev) {
     ev.preventDefault(); err('abo-error');
     if (!C.formule) return err('abo-error', 'Choisissez une formule (étape 1).');
@@ -658,6 +731,8 @@
     $('verif-selfie-fichier').addEventListener('change', function (e) { selfieFichier(e.target.files && e.target.files[0]); e.target.value = ''; });
     $('btn-verif-envoyer').onclick = envoyerDocuments;
     $('btn-verif-plus-tard').onclick = retourTableau;
+    $('btn-abo-payer').onclick = payerMaintenant;
+    $('btn-abo-manuel').onclick = function () { $('abo-manuel').classList.remove('hidden'); $('btn-abo-manuel').classList.add('hidden'); $('abo-paiement').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
     $('btn-mverif-ok').onclick = ouvrirVerification;
     Array.prototype.forEach.call(document.querySelectorAll('#carte-clics [data-jours]'), function (b) {
       b.onclick = function () { C.clicsJours = Number(b.dataset.jours); C.clicsTout = false; majClics(true); };
@@ -682,7 +757,7 @@
     $('btn-apparence-save').onclick = enregistrerApparence;
     $('btn-ao-save').onclick = enregistrerAuto;
 
-    var modales = ['modal-verif', 'modal-notifs', 'modal-messages', 'modal-abo', 'modal-lien', 'modal-apparence'];
+    var modales = ['modal-paie', 'modal-verif', 'modal-notifs', 'modal-messages', 'modal-abo', 'modal-lien', 'modal-apparence'];
     Array.prototype.forEach.call(document.querySelectorAll('[data-fermer]'), function (b) { b.onclick = function () { O().fermerModal(b.getAttribute('data-fermer')); }; });
     modales.forEach(function (id) { $(id).addEventListener('click', function (e) { if (e.target === this) O().fermerModal(id); }); });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape') modales.forEach(function (id) { if (!$(id).classList.contains('hidden')) O().fermerModal(id); }); });

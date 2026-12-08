@@ -16,7 +16,7 @@ window.NB_CONFIG = {
         Laissez '' pour garder les photos chez Supabase (fonctionnement d'origine).
         ⚠️ Il faut AUSSI relier le bucket au projet Pages : Réglages > Liaisons (Bindings) > R2, nom de la variable : PHOTOS.  */
   photos: {
-    r2Url: 'https://pub-98773e21165d41c684ad9f07d701c459.r2.dev'
+    r2Url: ''
   },
 
   /* ── PLATEFORME : nom et phrase de la page d'accueil (adresse sans « ?vendeur= ») ── */

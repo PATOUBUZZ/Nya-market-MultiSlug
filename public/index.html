@@ -45,18 +45,18 @@
          (mettez par exemple la date du jour : ?v=2026-12-01). Nouvelle adresse = le navigateur télécharge la nouvelle version.
        ► config.js n'a PAS de numéro : il n'est jamais gardé en cache, vos réglages s'appliquent tout de suite.
        ► Données de la boutique (produits, prix…) : NON concernées, elles suivent « cacheMinutes » dans config.js. -->
-  <link rel="stylesheet" href="style.css?v=2026-12-05">
+  <link rel="stylesheet" href="style.css?v=2026-12-07b">
   <!-- AJOUT : bannière promo, icônes TikTok/Facebook, grille 5 colonnes sur ordinateur (n'altère pas style.css) -->
-  <link rel="stylesheet" href="promo.css?v=2026-12-05">
+  <link rel="stylesheet" href="promo.css?v=2026-12-07b">
 
   <!-- OPTIMISATION : scripts dans <head> avec « defer » : téléchargés EN MÊME TEMPS que la page est lue, exécutés dans l'ordre
        une fois la page prête (même comportement qu'avant, en plus rapide). -->
   <script src="config.js" defer></script>
-  <script src="shared.js?v=2026-12-05" defer></script>
+  <script src="shared.js?v=2026-12-07b" defer></script>
   <!-- AJOUT : protection du contenu (sélection des textes, appui long, téléchargement des images) — réglable dans config.js -->
-  <script src="protection.js?v=2026-12-05" defer></script>
-  <script src="app.js?v=2026-12-05" defer></script>
-  <script src="promo.js?v=2026-12-05" defer></script>
+  <script src="protection.js?v=2026-12-07b" defer></script>
+  <script src="app.js?v=2026-12-07b" defer></script>
+  <script src="promo.js?v=2026-12-07b" defer></script>
 </head>
 <body>
 
@@ -145,7 +145,11 @@
     <!-- ═════ VUE 1 : GRILLE 2×2 de tous les produits ═════ -->
     <section id="grid-view" aria-label="Produits">
       <!-- AJOUT : bannière promo (carrousel infini de 3 diapositives), construite par promo.js ; masquée si désactivée par le vendeur -->
+      <!-- Carte d'identité de la boutique : logo, nom, badge, ville, ancienneté, WhatsApp, partage (construite par app.js) -->
+      <section class="shop-card" id="shop-card" aria-label="La boutique" hidden></section>
       <section class="promo-banner" id="promo-banner" aria-label="Promotions" hidden></section>
+      <!-- Recherche et tri dans la boutique : à partir de 8 produits -->
+      <div class="vitrine-outils" id="vitrine-outils" role="search" hidden></div>
       <div class="grid" id="grid" aria-live="polite"></div>
       <div id="sentinel" aria-hidden="true"></div>
       <div class="state-msg" id="state-msg" hidden></div>

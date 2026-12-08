@@ -182,14 +182,15 @@
     var lg = el('span', { 'class': 'brand-logo' }); logo(lg, b); tete.appendChild(lg);
     tete.appendChild(el('h2', { text: b.nom || 'Boutique' }));
     pied.appendChild(tete);
-    if (b.description) pied.appendChild(el('p', { 'class': 'shop-desc', text: b.description }));
-    if (b.verifie) pied.appendChild(el('div', { 'class': 'shop-row shop-verifie' }, [NB.icon('verifie', 18), el('span', { text: 'Vendeur vérifié : identité contrôlée par ' + ((cfg.plateforme && cfg.plateforme.nom) || 'la plateforme') })]));
+    // La carte d'identité (en haut) montre déjà la description, le badge et WhatsApp : le pied garde le lieu, la carte et les mentions
+    if (b.description && NB.auto) pied.appendChild(el('p', { 'class': 'shop-desc', text: b.description }));
+    if (b.verifie && NB.auto) pied.appendChild(el('div', { 'class': 'shop-row shop-verifie' }, [NB.icon('verifie', 18), el('span', { text: 'Vendeur vérifié : identité contrôlée par ' + ((cfg.plateforme && cfg.plateforme.nom) || 'la plateforme') })]));
     if (b.proprietaire) pied.appendChild(el('div', { 'class': 'shop-row' }, [NB.icon('user', 18), el('span', { text: 'Propriétaire : ' + b.proprietaire })]));
     var lieu = [b.localisation, b.ville].filter(Boolean).join(', ');
     if (lieu) pied.appendChild(el('div', { 'class': 'shop-row' }, [NB.icon('pin', 18), el('span', { text: lieu })]));
     var liens = el('div', { 'class': 'shop-links' });
     var num = NB.chiffres(b.whatsapp);
-    if (num) liens.appendChild(el('a', { 'class': 'link-wa', href: 'https://wa.me/' + num, target: '_blank', rel: 'noopener noreferrer' }, [NB.icon('whatsapp', 18), 'Nous contacter']));
+    if (num && NB.auto) liens.appendChild(el('a', { 'class': 'link-wa', href: 'https://wa.me/' + num, target: '_blank', rel: 'noopener noreferrer' }, [NB.icon('whatsapp', 18), 'Nous contacter']));
     if (lieu) liens.appendChild(el('a', { 'class': 'link-map', href: 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(lieu), target: '_blank', rel: 'noopener noreferrer' }, [NB.icon('pin', 18), 'Voir sur la carte']));
     if (liens.childNodes.length) pied.appendChild(liens);
     if (NB.auto) NB.auto.decorerPied(pied, b);                // MODE AUTO : horaires, commerciaux, reprise de véhicule
@@ -218,7 +219,15 @@
       img.appendChild(im);
     }
     var pct = pourcentage(p);
-    if (pct >= 1) img.appendChild(el('span', { 'class': 'badge-promo', text: '-' + pct + '%' }));
+    if (NB.auto) { if (pct >= 1) img.appendChild(el('span', { 'class': 'badge-promo', text: '-' + pct + '%' })); }   // MODE AUTO : inchangé
+    else {
+      // ÉTIQUETTES : -X %, « 🔥 Populaire » (rang envoyé par le serveur, jamais le nombre de vues), « Nouveau » (moins de 7 jours). 2 au maximum.
+      var tags = [];
+      if (pct >= 1) tags.push(el('span', { 'class': 'badge-promo', text: '-' + pct + '%' }));
+      if (p.populaire >= 1 && p.populaire <= 3) tags.push(el('span', { 'class': 'tag tag-pop', text: '🔥 Populaire' }));
+      else if (estNouveau(p)) tags.push(el('span', { 'class': 'tag tag-new', text: 'Nouveau' }));
+      if (tags.length) img.appendChild(el('div', { 'class': 'card-tags' }, tags.slice(0, 2)));
+    }
     var corps = el('div', { 'class': 'card-body' }, [
       el('h3', { 'class': 'card-name', text: p.nom }),
       el('div', { 'class': 'card-price' }, [el('span', { 'class': 'price', text: NB.prix(p.prix) }), p.ancien_prix > p.prix ? el('span', { 'class': 'price-old', text: NB.prix(p.ancien_prix) }) : null])
@@ -234,8 +243,9 @@
      Les boutons sont placés À CÔTÉ du lien de la carte (pas dedans) : le clic sur la photo ou le nom ouvre toujours la fiche produit.
      Ils utilisent exactement les mêmes fonctions que la fiche produit (ajouterAuPanier, ouvrirPanier, toast). */
   function ajouterBoutonsGrille(a, p) {
+    // Carte compacte : un grand « Commander » + un petit bouton rond « panier » côte à côte
     var bCommander = el('button', { 'class': 'btn btn-order', type: 'button', 'aria-label': 'Commander ' + p.nom }, [NB.icon('whatsapp', 16), el('span', { text: 'Commander' })]);
-    var bAjouter = el('button', { 'class': 'btn btn-add', type: 'button', 'aria-label': 'Ajouter ' + p.nom + ' au panier' }, [NB.icon('cart', 16), el('span', { text: 'Ajouter au panier' })]);
+    var bAjouter = el('button', { 'class': 'btn btn-add btn-rond', type: 'button', 'aria-label': 'Ajouter ' + p.nom + ' au panier', title: 'Ajouter au panier' }, [NB.icon('cart', 18)]);
     bCommander.onclick = function () { ajouterAuPanier(p, true); ouvrirPanier(); };
     bAjouter.onclick = function () {
       ajouterAuPanier(p, false);
@@ -259,10 +269,17 @@
   function afficherGrille() {
     var g = $('grid'); g.textContent = ''; etat.affiches = 0;
     if (etat.observateur) etat.observateur.disconnect();
-    etat.vueOrdre = NB.auto ? NB.auto.filtrer(etat.ordre) : etat.ordre;
+    etat.vueOrdre = NB.auto ? NB.auto.filtrer(etat.ordre) : filtrerVitrine(etat.ordre);
+    g.classList.toggle('grid-seul', etat.vueOrdre.length === 1);          // un seul produit : carte centrée
     var msg = $('state-msg');
     if (!etat.vueOrdre.length) {
-      msg.textContent = (NB.auto && etat.ordre.length) ? NB.auto.messageVide() : 'Aucun produit pour le moment. Revenez bientôt !';
+      msg.textContent = '';
+      if (!NB.auto && etat.ordre.length) {                                  // recherche dans la boutique sans résultat
+        msg.appendChild(el('p', { text: 'Aucun produit ne correspond à votre recherche.' }));
+        var tout = el('button', { 'class': 'btn btn-add', type: 'button', text: 'Voir tous les produits' });
+        tout.onclick = function () { etat.filtre = { q: '', tri: '', promo: false }; construireOutils(); afficherGrille(); };
+        msg.appendChild(tout);
+      } else msg.textContent = (NB.auto && etat.ordre.length) ? NB.auto.messageVide() : 'Aucun produit pour le moment. Revenez bientôt !';
       msg.hidden = false; return;
     }
     msg.hidden = true;
@@ -273,6 +290,92 @@
       }, { rootMargin: '700px 0px' });
       if (etat.affiches < etat.vueOrdre.length) etat.observateur.observe($('sentinel'));
     } else { while (etat.affiches < etat.vueOrdre.length) ajouterLot(); }
+  }
+
+  /* ───────── RECHERCHE ET TRI DANS LA BOUTIQUE (8 produits ou plus, hors mode auto qui a ses propres filtres) ───────── */
+  var SEUIL_OUTILS = 8;
+  function sansAccents(t) { t = String(t || '').toLowerCase(); return t.normalize ? t.normalize('NFD').replace(/[̀-ͯ]/g, '') : t; }
+  function estNouveau(p) { var t = Date.parse(p.cree_le); return t > 0 && Date.now() - t < 7 * 86400000; }
+  function outilsActifs() { return !NB.auto && etat.ordre.length >= SEUIL_OUTILS; }
+  function filtrerVitrine(ordre) {
+    var f = etat.filtre;
+    if (!outilsActifs() || !f || (!f.q && !f.tri && !f.promo)) return ordre;
+    var mots = sansAccents(f.q).split(/\s+/).filter(Boolean);
+    var liste = ordre.map(function (id) { return etat.parId[id]; }).filter(function (p) {
+      if (!p) return false;
+      if (f.promo && !(p.ancien_prix > p.prix)) return false;
+      if (!mots.length) return true;
+      var texte = sansAccents(p.nom + ' ' + (p.description || ''));
+      return mots.every(function (m) { return texte.indexOf(m) >= 0; });
+    });
+    if (f.tri === 'recent') liste.sort(function (a, b) { return String(b.cree_le).localeCompare(String(a.cree_le)); });
+    else if (f.tri === 'prix-asc') liste.sort(function (a, b) { return a.prix - b.prix; });
+    else if (f.tri === 'prix-desc') liste.sort(function (a, b) { return b.prix - a.prix; });
+    return liste.map(function (p) { return p.id; });
+  }
+  function construireOutils() {
+    var zone = $('vitrine-outils'); if (!zone) return;
+    zone.textContent = '';
+    if (!outilsActifs()) { zone.hidden = true; return; }
+    var f = etat.filtre = etat.filtre || { q: '', tri: '', promo: false }, minuterie = null;
+    var champ = el('input', { type: 'search', 'class': 'vo-recherche', placeholder: 'Rechercher dans la boutique', 'aria-label': 'Rechercher dans la boutique', enterkeyhint: 'search', value: f.q });
+    champ.value = f.q;
+    champ.oninput = function () { clearTimeout(minuterie); minuterie = setTimeout(function () { f.q = champ.value.trim(); afficherGrille(); }, 200); };
+    var tri = el('select', { 'class': 'vo-tri', 'aria-label': 'Trier les produits' }, [
+      el('option', { value: '', text: 'Sélection' }), el('option', { value: 'recent', text: 'Nouveautés' }),
+      el('option', { value: 'prix-asc', text: 'Prix croissant' }), el('option', { value: 'prix-desc', text: 'Prix décroissant' })]);
+    tri.value = f.tri;
+    tri.onchange = function () { f.tri = tri.value; afficherGrille(); };
+    zone.appendChild(champ);
+    var ligne = el('div', { 'class': 'vo-ligne' });
+    var promos = etat.ordre.some(function (id) { var p = etat.parId[id]; return p && p.ancien_prix > p.prix; });
+    if (promos) {
+      var puce = el('button', { 'class': 'vo-puce', type: 'button', 'aria-pressed': f.promo ? 'true' : 'false', text: 'En promo' });
+      puce.onclick = function () { f.promo = !f.promo; puce.setAttribute('aria-pressed', f.promo ? 'true' : 'false'); afficherGrille(); };
+      ligne.appendChild(puce);
+    } else f.promo = false;
+    ligne.appendChild(el('label', { 'class': 'vo-tri-zone' }, [el('span', { text: 'Trier' }), tri]));
+    zone.appendChild(ligne);
+    zone.hidden = false;
+  }
+
+  /* ───────── CARTE D'IDENTITÉ DE LA BOUTIQUE (sous l'en-tête) : qui vend, où, depuis quand, comment le joindre ───────── */
+  function construireCarteBoutique(b) {
+    var zone = $('shop-card'); if (!zone) return;
+    zone.textContent = '';
+    if (NB.auto) { zone.hidden = true; return; }                                  // MODE AUTO : inchangé
+    var lg = el('span', { 'class': 'brand-logo sc-logo' }); logo(lg, b);
+    var titre = el('h2', { 'class': 'sc-nom' }, [el('span', { text: b.nom || 'Boutique' })]);
+    if (b.verifie) titre.appendChild(el('span', { 'class': 'sc-verifie' }, [NB.icon('verifie', 14), 'Vendeur vérifié']));
+    var lieu = [b.ville, b.categorie].filter(Boolean).join(' · ');
+    var n = etat.ordre.length, infos = [n + (n > 1 ? ' produits' : ' produit')];
+    if (b.depuis >= 2000) infos.push('Sur ' + ((cfg.plateforme && cfg.plateforme.nom) || 'la plateforme') + ' depuis ' + b.depuis);
+    var tete = el('div', { 'class': 'sc-tete' }, [lg, el('div', { 'class': 'sc-titres' }, [
+      titre, lieu ? el('p', { 'class': 'sc-lieu' }, [NB.icon('pin', 14), el('span', { text: lieu })]) : null,
+      el('p', { 'class': 'sc-infos', text: infos.join(' · ') })])]);
+    zone.appendChild(tete);
+    var d = String(b.description || '').trim();
+    if (d) {
+      var p = el('p', { 'class': 'sc-desc', text: d }), plus = el('button', { 'class': 'sc-plus', type: 'button', text: 'Voir plus', hidden: true, 'aria-expanded': 'false' });
+      plus.onclick = function () { var o = p.classList.toggle('ouvert'); plus.textContent = o ? 'Voir moins' : 'Voir plus'; plus.setAttribute('aria-expanded', o ? 'true' : 'false'); };
+      zone.appendChild(p); zone.appendChild(plus);
+      requestAnimationFrame(function () { plus.hidden = p.scrollHeight <= p.clientHeight + 2; });   // « Voir plus » seulement si le texte dépasse 2 lignes
+    }
+    var actions = el('div', { 'class': 'sc-actions' }), num = NB.chiffres(b.whatsapp);
+    if (num) actions.appendChild(el('a', { 'class': 'sc-btn sc-wa', href: 'https://wa.me/' + num, target: '_blank', rel: 'noopener noreferrer' }, [NB.icon('whatsapp', 18), 'WhatsApp']));
+    var part = el('button', { 'class': 'sc-btn sc-partager', type: 'button' }, [NB.icon('share', 17), 'Partager la boutique']);
+    part.onclick = function () { partagerBoutique(b); };
+    actions.appendChild(part);
+    zone.appendChild(actions);
+    zone.hidden = false;
+  }
+  /** Lien de la boutique : l'aperçu WhatsApp/Facebook (logo, nom, description) est déjà fourni par la fonction Cloudflare « / » */
+  function partagerBoutique(b) {
+    var url = location.origin + urlBoutique(), texte = (b.nom || 'Ma boutique') + (b.description_courte ? ' — ' + b.description_courte : '');
+    if (navigator.share) { navigator.share({ title: b.nom || 'Boutique', text: texte, url: url }).catch(function () { /* annulé */ }); return; }
+    function ok() { toast('Lien de la boutique copié ✓'); }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(ok, function () { window.prompt('Copiez ce lien :', url); });
+    else window.prompt('Copiez ce lien :', url);
   }
 
   function squelettes() {
@@ -558,6 +661,7 @@
 
   function afficherDonnees(d) {
     NB.appliquerCouleur(d.boutique && d.boutique.couleur);
+    document.documentElement.classList.toggle('vitrine', !NB.auto);   // nouvelle présentation (boutiques classiques ; le mode auto reste inchangé)
     // Retour à l'espace : visible seulement par le propriétaire connecté (ou l'administrateur), jamais par les clients
     etat.proprio = !!(d.proprietaire || d.admin);
     var re = $('retour-espace');
@@ -573,6 +677,7 @@
     etat.ordre = etat.boutique.melange_actif === false ? ordreFixe(valides) : melanger(valides).map(function (p) { return p.id; });
 
     appliquerBoutique(etat.boutique); construireBande(etat.annonces); construirePied(etat.boutique);
+    construireCarteBoutique(etat.boutique); construireOutils();
     synchroniserPanier();
     afficherGrille();
     var id = idDansUrl();                                         // lien de partage : on ouvre directement le produit
@@ -606,6 +711,8 @@
     synchroniserPanier();
     if (!$('cart-modal').hidden) dessinerPanier();
 
+    construireCarteBoutique(etat.boutique);
+    if (!!$('vitrine-outils').hidden === outilsActifs()) construireOutils();   // seuil de 8 produits franchi dans un sens ou dans l'autre
     // Grille : redessinée avec le même nombre de cartes, puis retour à la même position
     afficherGrille();
     while (etat.affiches < Math.min(dejaAffiches, etat.vueOrdre.length)) ajouterLot();
@@ -631,6 +738,7 @@
   function masquerBoutique() {
     $('grid-view').hidden = true; $('detail-view').hidden = true; $('all-btn').hidden = true; $('cart-btn').hidden = true;
     $('shop-info').hidden = true; $('ticker').hidden = true; $('header-social').hidden = true;
+    $('shop-card').hidden = true; $('vitrine-outils').hidden = true;
   }
   /** « / » sans vendeur : page de présentation de la plateforme (statique : aucune requête, chargement instantané) */
   function afficherAccueil() {

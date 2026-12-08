@@ -15,8 +15,8 @@
       colors: { brand: { DEFAULT: '#2563EB', hi: '#007BFF', navy: '#0B1F4D' }, deal: { DEFAULT: '#F97316', soft: '#FFEDD5' }, ok: '#10B981' }
     } } };
   </script>
-  <link rel="stylesheet" href="vendeur.css?v=2026-12-05">
-  <link rel="stylesheet" href="admin.css?v=2026-12-05">
+  <link rel="stylesheet" href="vendeur.css?v=2026-12-07b">
+  <link rel="stylesheet" href="admin.css?v=2026-12-07b">
 </head>
 <body class="bg-slate-50 text-slate-900 font-sans antialiased">
 
@@ -185,6 +185,37 @@
         <button id="btn-reglages" type="submit" class="btn-main"><i class="fas fa-check mr-2"></i> Enregistrer les réglages</button>
       </form>
 
+      <!-- ═════ PAIEMENT AUTOMATIQUE (FedaPay) — mise en place : GUIDE-PAIEMENT.md ═════ -->
+      <section id="carte-paiement" class="carte-a mt-6 space-y-4 hidden" aria-labelledby="pay-titre">
+        <h2 id="pay-titre" class="titre-a"><i class="fas fa-bolt text-deal"></i> Paiement automatique (FedaPay)</h2>
+        <p id="pay-statut" class="text-sm text-slate-700"></p>
+        <label class="flex items-center gap-2 text-sm font-semibold"><input id="pay-auto" type="checkbox" class="w-5 h-5"> Proposer « Payer maintenant » aux vendeurs</label>
+        <div class="grid sm:grid-cols-2 gap-3">
+          <div><label class="field-label" for="pay-mode">Mode</label>
+            <select id="pay-mode" class="field"><option value="test">Test (sandbox, sans argent réel)</option><option value="reel">Réel (vrais paiements)</option></select>
+            <p class="text-xs text-slate-500 mt-1">Doit correspondre à la clé FEDAPAY_SECRET_KEY (sk_sandbox_… = test, sk_live_… = réel).</p></div>
+          <div><label class="field-label" for="pay-frais">Frais ajoutés au prix (%)</label><input id="pay-frais" class="field" type="number" min="0" max="10" step="0.1" inputmode="decimal">
+            <p class="text-xs text-slate-500 mt-1">Payés par le vendeur, en plus de la formule (arrondis au franc supérieur).</p></div>
+        </div>
+        <label class="flex items-center gap-2 text-sm font-semibold"><input id="pay-manuel" type="checkbox" class="w-5 h-5"> Garder le paiement manuel en secours (référence vérifiée par vous)</label>
+        <div class="rounded-2xl border border-slate-200 p-4 space-y-3 text-sm">
+          <p class="field-label">À copier dans Cloudflare et FedaPay</p>
+          <div><p class="text-xs text-slate-500">Variable Cloudflare <code>PAIEMENT_SECRET</code> (secret partagé avec la base)</p>
+            <div class="flex gap-2 items-center mt-1"><code id="pay-secret" class="flex-1 break-all rounded-lg bg-slate-100 px-2 py-1 text-xs"></code>
+              <button id="btn-pay-copier-secret" type="button" class="prod-act prod-hide">Copier</button></div>
+            <button id="btn-pay-nouveau-secret" type="button" class="mt-1 text-xs font-bold text-slate-500 underline">Générer un nouveau secret (à remettre ensuite dans Cloudflare)</button></div>
+          <div><p class="text-xs text-slate-500">Adresse du webhook à déclarer dans FedaPay (Workbench › Webhooks)</p>
+            <div class="flex gap-2 items-center mt-1"><code id="pay-webhook" class="flex-1 break-all rounded-lg bg-slate-100 px-2 py-1 text-xs"></code>
+              <button id="btn-pay-copier-webhook" type="button" class="prod-act prod-hide">Copier</button></div></div>
+        </div>
+        <p id="pay-error" class="form-error hidden" role="alert"></p>
+        <div class="flex flex-wrap gap-2">
+          <button id="btn-pay-save" type="button" class="btn-main"><i class="fas fa-check mr-2"></i> Enregistrer</button>
+          <button id="btn-pay-test" type="button" class="prod-act prod-edit"><i class="fas fa-stethoscope"></i> Tester la configuration</button>
+        </div>
+        <ul id="pay-test-res" class="text-sm space-y-1" aria-live="polite"></ul>
+      </section>
+
       <!-- ═════ PAGE D'ACCUEIL : bienvenue, vision, FAQ ═════ -->
       <form id="form-accueil" class="carte-a mt-6 space-y-4" novalidate>
         <h2 class="titre-a"><i class="fas fa-house text-deal"></i> Page d'accueil</h2>
@@ -340,9 +371,9 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
   <script src="config.js"></script>
-  <script src="shared.js?v=2026-12-05"></script>
-  <script src="push.js?v=2026-12-05"></script>
-  <script src="pwa.js?v=2026-12-05"></script>
-  <script src="admin.js?v=2026-12-05"></script>
+  <script src="shared.js?v=2026-12-07b"></script>
+  <script src="push.js?v=2026-12-07b"></script>
+  <script src="pwa.js?v=2026-12-07b"></script>
+  <script src="admin.js?v=2026-12-07b"></script>
 </body>
 </html>
